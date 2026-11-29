@@ -1,12 +1,14 @@
-"use client";
-
 import Link from "next/link";
-import { motion } from "motion/react";
 import { BookOpen, ChevronRight, Users } from "lucide-react";
 import type { ContenidoLanding } from "@/types";
 import { CarruselPortada } from "./CarruselPortada";
 import { TextoDestacado } from "./TextoDestacado";
 
+/**
+ * Portada del sitio. Se pinta sin animación de entrada: está a la vista al
+ * cargar y es lo primero que mide la velocidad de la página (LCP), sobre todo
+ * con datos móviles.
+ */
 export function Hero({ portada }: { portada: ContenidoLanding["portada"] }) {
   const [tarjetaAlumnos, tarjetaMatricula] = portada.tarjetas;
   return (
@@ -19,12 +21,7 @@ export function Hero({ portada }: { portada: ContenidoLanding["portada"] }) {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6 }}
-            className="lg:col-span-7 text-center lg:text-left space-y-6"
+          <div className="lg:col-span-7 text-center lg:text-left space-y-6"
           >
             <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-terracotta/10 text-terracotta text-xs font-bold uppercase tracking-wider">
               <span className="w-1.5 h-1.5 rounded-full bg-terracotta animate-pulse" />
@@ -50,14 +47,9 @@ export function Hero({ portada }: { portada: ContenidoLanding["portada"] }) {
                 Acceso Intranet Estudiante <ChevronRight className="w-5 h-5 text-terracotta" />
               </Link>
             </div>
-          </motion.div>
+          </div>
 
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6, delay: 0.15 }}
-            className="lg:col-span-5 relative mt-8 lg:mt-0"
+          <div className="lg:col-span-5 relative mt-8 lg:mt-0"
           >
             <div className="relative group mx-auto max-w-md lg:max-w-none">
               <div className="absolute -inset-4 bg-gradient-to-tr from-primary/10 via-terracotta/10 to-primary-light/10 blur-2xl opacity-60 rounded-[40px] group-hover:scale-105 transition-transform duration-500" />
@@ -90,7 +82,7 @@ export function Hero({ portada }: { portada: ContenidoLanding["portada"] }) {
                 </div>
               </div>
             </div>
-          </motion.div>
+          </div>
         </div>
       </div>
     </section>

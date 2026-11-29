@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
+import { AuthProvider } from "@/context/AuthContext";
 
 export const metadata: Metadata = {
   robots: { index: false },
@@ -14,5 +15,9 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
-  return <div className={plusJakartaSans.className}>{children}</div>;
+  return (
+    <AuthProvider>
+      <div className={plusJakartaSans.className}>{children}</div>
+    </AuthProvider>
+  );
 }
