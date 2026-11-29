@@ -1,6 +1,6 @@
 "use server";
 
-import { FieldValue, type WithFieldValue } from "firebase-admin/firestore";
+import { FieldValue, type WithFieldValue, type WriteBatch } from "firebase-admin/firestore";
 import { dbAdmin } from "@/lib/firebase/admin";
 import { verificarAdmin } from "@/lib/auth/verificar-admin";
 import {
@@ -445,6 +445,7 @@ export async function agregarMiembroAction(
     batch.set(membresiaRef, membresia);
     if (rol === "profesor" && cargoDocente === "titular") {
       batch.update(elencoRef, { docenteResponsableId: usuarioId });
+      await degradarOtrosTitulares(batch, elencoId, usuarioId);
     }
     await batch.commit();
 
@@ -452,6 +453,80 @@ export async function agregarMiembroAction(
   } catch (error) {
     console.error("Error agregando miembro al elenco desde Admin:", error);
     return { ok: false, error: "No se pudo agregar al usuario. Intenta de nuevo." };
+  }
+}
+
+/**
+ * Un elenco tiene un solo docente titular (el responsable): al nombrar a uno,
+ * los demás titulares pasan a asistentes dentro del mismo lote de escritura.
+ */
+async function degradarOtrosTitulares(
+  batch: WriteBatch,
+  elencoId: string,
+  nuevoTitularId: string,
+): Promise<void> {
+  const titulares = await dbAdmin
+    .collection("miembros_elenco")
+    .where("elencoId", "==", elencoId)
+    .where("cargoDocente", "==", "titular")
+    .get();
+  for (const documento of titulares.docs) {
+    if (documento.data().usuarioId !== nuevoTitularId) {
+      batch.update(documento.ref, { cargoDocente: "asistente" });
+    }
+  }
+}
+
+export interface CambiarCargoInput {
+  elencoId: string;
+  usuarioId: string;
+  cargoDocente: CargoDocente;
+  idTokenAdmin: string;
+}
+
+/**
+ * Cambia el cargo de un docente del elenco entre titular y asistente. El
+ * titular queda como docente responsable del elenco; si deja de serlo, el
+ * elenco queda sin responsable hasta nombrar a otro.
+ */
+export async function cambiarCargoAction(input: CambiarCargoInput): Promise<AgregarMiembroResultado> {
+  const { elencoId, usuarioId, cargoDocente, idTokenAdmin } = input;
+  if (!elencoId || !usuarioId) return { ok: false, error: "Solicitud inválida." };
+  if (cargoDocente !== "titular" && cargoDocente !== "asistente") {
+    return { ok: false, error: "El cargo debe ser titular o asistente." };
+  }
+
+  const verificacion = await verificarAdmin(idTokenAdmin);
+  if (!verificacion.ok) return { ok: false, error: verificacion.error };
+
+  const elencoRef = dbAdmin.collection("elencos").doc(elencoId);
+  const membresiaRef = dbAdmin.collection("miembros_elenco").doc(`${elencoId}_${usuarioId}`);
+  const [elencoDoc, membresiaDoc] = await Promise.all([elencoRef.get(), membresiaRef.get()]);
+
+  if (!elencoDoc.exists) return { ok: false, error: "El elenco no existe." };
+  if (elencoDoc.data()?.activo === false) {
+    return { ok: false, error: "El grupo está archivado. Reactívalo para cambiar cargos." };
+  }
+  const membresia = membresiaDoc.data();
+  if (!membresiaDoc.exists || membresia?.activo !== true || membresia?.rolEnElenco !== "profesor") {
+    return { ok: false, error: "Esa persona no es docente activo de este elenco." };
+  }
+  if (membresia.cargoDocente === cargoDocente) return { ok: true };
+
+  try {
+    const batch = dbAdmin.batch();
+    batch.update(membresiaRef, { cargoDocente });
+    if (cargoDocente === "titular") {
+      batch.update(elencoRef, { docenteResponsableId: usuarioId });
+      await degradarOtrosTitulares(batch, elencoId, usuarioId);
+    } else if (elencoDoc.data()?.docenteResponsableId === usuarioId) {
+      batch.update(elencoRef, { docenteResponsableId: "" });
+    }
+    await batch.commit();
+    return { ok: true };
+  } catch (error) {
+    console.error("Error cambiando el cargo del docente desde Admin:", error);
+    return { ok: false, error: "No se pudo cambiar el cargo. Intenta de nuevo." };
   }
 }
 
