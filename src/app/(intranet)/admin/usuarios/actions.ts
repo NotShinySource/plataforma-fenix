@@ -1,9 +1,9 @@
 "use server";
 
-import { randomBytes } from "crypto";
 import { FieldValue, type WithFieldValue } from "firebase-admin/firestore";
 import { authAdmin, dbAdmin } from "@/lib/firebase/admin";
 import { timestampADate } from "@/lib/firebase/converters";
+import { crearCuentaPendiente } from "@/lib/auth/crear-cuenta";
 import { generarEnlaceEstablecerContrasena } from "@/lib/auth/enlace-acceso";
 import { rutEsValido } from "@/lib/auth/rut";
 import { verificarAdmin } from "@/lib/auth/verificar-admin";
@@ -16,12 +16,10 @@ import {
   type DatosPrivadosParaGuardar,
 } from "@/lib/seguridad/datos-privados";
 import { enmascararEmail, enmascararRut } from "@/lib/seguridad/enmascarar";
-import { esEmailValido, esFechaNacimientoValida, normalizarEmail } from "@/lib/validacion";
-import type { DatosPrivados, RolUsuario, Usuario, UsuarioAdmin } from "@/types";
+import { validarDatosPersonales, validarNombres, type DatosPersonalesInput } from "@/lib/validacion";
+import type { DatosPrivados, RolUsuario, UsuarioAdmin } from "@/types";
 
 export type RolCreable = "alumno" | "profesor";
-
-const LONGITUD_MAXIMA_NOMBRE = 100;
 
 function esErrorConCodigo(error: unknown, codigo: string): boolean {
   return (
@@ -30,68 +28,6 @@ function esErrorConCodigo(error: unknown, codigo: string): boolean {
     "code" in error &&
     (error as { code: unknown }).code === codigo
   );
-}
-
-interface DatosPersonalesInput {
-  fechaNacimiento: string;
-  email?: string;
-  emailApoderado?: string;
-}
-
-type ResultadoValidacion =
-  | { ok: true; datos: Omit<DatosPrivados, "rut"> }
-  | { ok: false; error: string };
-
-/**
- * Reglas de los datos de contacto según el rol:
- * - alumno: correo del apoderado obligatorio, correo propio opcional;
- * - profesor/administrador: correo propio obligatorio, sin apoderado.
- * Sin correo no hay a dónde enviar el enlace de activación de la cuenta.
- */
-function validarDatosPersonales(rol: RolUsuario, input: DatosPersonalesInput): ResultadoValidacion {
-  const fechaNacimiento = input.fechaNacimiento.trim();
-  const email = normalizarEmail(input.email ?? "");
-  const emailApoderado = normalizarEmail(input.emailApoderado ?? "");
-
-  if (!esFechaNacimientoValida(fechaNacimiento)) {
-    return { ok: false, error: "La fecha de nacimiento no es válida." };
-  }
-  if (email && !esEmailValido(email)) {
-    return { ok: false, error: "El correo ingresado no es válido." };
-  }
-  if (emailApoderado && !esEmailValido(emailApoderado)) {
-    return { ok: false, error: "El correo del apoderado no es válido." };
-  }
-
-  if (rol === "alumno") {
-    if (!emailApoderado) {
-      return { ok: false, error: "El correo del apoderado es obligatorio para alumnos." };
-    }
-  } else {
-    if (!email) {
-      return { ok: false, error: "El correo es obligatorio para profesores y administradores." };
-    }
-    if (emailApoderado) {
-      return { ok: false, error: "Solo los alumnos tienen correo de apoderado." };
-    }
-  }
-
-  return {
-    ok: true,
-    datos: {
-      fechaNacimiento,
-      ...(email ? { email } : {}),
-      ...(emailApoderado ? { emailApoderado } : {}),
-    },
-  };
-}
-
-function validarNombres(nombres: string, apellidos: string): string | null {
-  if (!nombres || !apellidos) return "Nombres y apellidos son obligatorios.";
-  if (nombres.length > LONGITUD_MAXIMA_NOMBRE || apellidos.length > LONGITUD_MAXIMA_NOMBRE) {
-    return `Nombres y apellidos no pueden superar los ${LONGITUD_MAXIMA_NOMBRE} caracteres.`;
-  }
-  return null;
 }
 
 function documentoPrivado(datos: DatosPrivados): WithFieldValue<DatosPrivadosParaGuardar & { fechaActualizacion: Date }> {
@@ -142,50 +78,8 @@ export async function crearUsuarioAction(input: CrearUsuarioInput): Promise<Resu
   if (!validacion.ok) return { ok: false, error: validacion.error };
 
   const rut = formatearRutInput(input.rut);
-
-  let uid: string;
-  try {
-    const usuarioCreado = await authAdmin.createUser({
-      email: identificadorDesdeRut(rut),
-      password: randomBytes(32).toString("base64url"),
-    });
-    uid = usuarioCreado.uid;
-  } catch (error) {
-    if (esErrorConCodigo(error, "auth/email-already-exists")) {
-      return { ok: false, error: "Ya existe un usuario registrado con ese RUT." };
-    }
-    console.error("Error creando la cuenta de Auth desde Admin:", error);
-    return { ok: false, error: "No se pudo crear el usuario. Intenta de nuevo." };
-  }
-
-  try {
-    await authAdmin.setCustomUserClaims(uid, { rol });
-
-    const usuario: WithFieldValue<Usuario> = {
-      nombres,
-      apellidos,
-      rol,
-      activo: true,
-      estadoActivacion: "pendiente",
-      fechaCreacion: FieldValue.serverTimestamp(),
-    };
-
-    const batch = dbAdmin.batch();
-    batch.set(dbAdmin.collection("usuarios").doc(uid), usuario);
-    batch.set(
-      dbAdmin.collection("datos_privados").doc(uid),
-      documentoPrivado({ rut, ...validacion.datos })
-    );
-    await batch.commit();
-
-    return { ok: true };
-  } catch (error) {
-    // Sin esto quedaría una cuenta de Auth sin documentos, que además
-    // bloquearía volver a crear a esa persona ("ya existe").
-    await authAdmin.deleteUser(uid).catch(() => undefined);
-    console.error("Error guardando los datos del usuario desde Admin:", error);
-    return { ok: false, error: "No se pudo crear el usuario. Intenta de nuevo." };
-  }
+  const resultado = await crearCuentaPendiente({ rol, nombres, apellidos, rut, datos: validacion.datos });
+  return resultado.ok ? { ok: true } : { ok: false, error: resultado.error };
 }
 
 export interface ListarUsuariosResultado extends ResultadoAccion {

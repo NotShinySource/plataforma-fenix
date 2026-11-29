@@ -1,3 +1,5 @@
+import type { DatosPrivados, RolUsuario } from "@/types";
+
 /**
  * Validaciones de formulario compartidas entre el navegador (feedback
  * inmediato) y los Server Actions (fuente de verdad: un Server Action es un
@@ -6,6 +8,7 @@
 
 const LONGITUD_MAXIMA_EMAIL = 254;
 export const LONGITUD_MINIMA_PASSWORD = 8;
+export const LONGITUD_MAXIMA_NOMBRE = 100;
 
 /** Formato razonable de correo: algo@dominio.tld, sin espacios. No verifica que exista. */
 export function esEmailValido(email: string): boolean {
@@ -35,6 +38,70 @@ export function esFechaNacimientoValida(fecha: string): boolean {
     comoFecha.getUTCDate() === dia;
 
   return existe && anio >= 1900 && comoFecha.getTime() <= Date.now();
+}
+
+// --- Datos de una cuenta (alta, edición e importación desde Excel) -------
+
+export interface DatosPersonalesInput {
+  fechaNacimiento: string;
+  email?: string;
+  emailApoderado?: string;
+}
+
+export type ResultadoValidacionDatos =
+  | { ok: true; datos: Omit<DatosPrivados, "rut"> }
+  | { ok: false; error: string };
+
+/**
+ * Reglas de los datos de contacto según el rol:
+ * - alumno: correo del apoderado obligatorio, correo propio opcional;
+ * - profesor/administrador: correo propio obligatorio, sin apoderado.
+ * Sin correo no hay a dónde enviar el enlace de activación de la cuenta.
+ */
+export function validarDatosPersonales(rol: RolUsuario, input: DatosPersonalesInput): ResultadoValidacionDatos {
+  const fechaNacimiento = input.fechaNacimiento.trim();
+  const email = normalizarEmail(input.email ?? "");
+  const emailApoderado = normalizarEmail(input.emailApoderado ?? "");
+
+  if (!esFechaNacimientoValida(fechaNacimiento)) {
+    return { ok: false, error: "La fecha de nacimiento no es válida." };
+  }
+  if (email && !esEmailValido(email)) {
+    return { ok: false, error: "El correo ingresado no es válido." };
+  }
+  if (emailApoderado && !esEmailValido(emailApoderado)) {
+    return { ok: false, error: "El correo del apoderado no es válido." };
+  }
+
+  if (rol === "alumno") {
+    if (!emailApoderado) {
+      return { ok: false, error: "El correo del apoderado es obligatorio para alumnos." };
+    }
+  } else {
+    if (!email) {
+      return { ok: false, error: "El correo es obligatorio para profesores y administradores." };
+    }
+    if (emailApoderado) {
+      return { ok: false, error: "Solo los alumnos tienen correo de apoderado." };
+    }
+  }
+
+  return {
+    ok: true,
+    datos: {
+      fechaNacimiento,
+      ...(email ? { email } : {}),
+      ...(emailApoderado ? { emailApoderado } : {}),
+    },
+  };
+}
+
+export function validarNombres(nombres: string, apellidos: string): string | null {
+  if (!nombres || !apellidos) return "Nombres y apellidos son obligatorios.";
+  if (nombres.length > LONGITUD_MAXIMA_NOMBRE || apellidos.length > LONGITUD_MAXIMA_NOMBRE) {
+    return `Nombres y apellidos no pueden superar los ${LONGITUD_MAXIMA_NOMBRE} caracteres.`;
+  }
+  return null;
 }
 
 export const LONGITUD_MAXIMA_TITULO_TAREA = 120;

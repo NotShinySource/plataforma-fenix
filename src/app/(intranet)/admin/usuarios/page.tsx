@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock, Search, UserPlus, Users, X } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, Clock, FileSpreadsheet, Search, UserPlus, Users, X } from "lucide-react";
 import { auth } from "@/lib/firebase/client";
 import { egresoVencido, MESES_CONSERVACION_EGRESADOS } from "@/lib/egreso";
 import { coincideNombre, compararPorApellido } from "@/lib/usuarios";
@@ -145,14 +146,23 @@ export default function AdminUsuariosPage() {
                 }${totalEgresados > 0 ? ` · ${totalEgresados} egresadas` : ""}`}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setVentana({ tipo: "crear" })}
-          className="inline-flex items-center justify-center gap-2 bg-primary hover:bg-primary-dark text-white px-5 py-3 rounded-2xl font-bold text-sm transition-all shadow-lg shadow-primary/25 active:scale-[0.98]"
-        >
-          <UserPlus className="w-4 h-4" />
-          Nuevo usuario
-        </button>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <Link
+            href="/admin/usuarios/importar"
+            className="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-primary border border-primary/20 px-5 py-3 rounded-2xl font-bold text-sm transition-all"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Importar desde Excel
+          </Link>
+          <button
+            type="button"
+            onClick={() => setVentana({ tipo: "crear" })}
+            className="inline-flex items-center justify-center gap-2 bg-primary hover:bg-primary-dark text-white px-5 py-3 rounded-2xl font-bold text-sm transition-all shadow-lg shadow-primary/25 active:scale-[0.98]"
+          >
+            <UserPlus className="w-4 h-4" />
+            Nuevo usuario
+          </button>
+        </div>
       </div>
 
       {creadoNombre && (
