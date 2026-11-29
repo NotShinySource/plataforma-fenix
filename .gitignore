@@ -48,3 +48,6 @@ pubsub-debug.log
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# informes de la prueba de carga (se guardan como evidencia fuera del repositorio)
+/pruebas-carga/

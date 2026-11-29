@@ -41,6 +41,26 @@ cuentas base y un elenco.
 Con `NEXT_PUBLIC_USE_FIREBASE_EMULATOR=true` la aplicación usa los emuladores.
 Los correos no se envían: se imprimen en la terminal del servidor.
 
+## Prueba de carga (RNF-04)
+
+Simula N alumnos concurrentes contra una compilación de producción y los
+emuladores, sin tocar el proyecto real. Cada usuario virtual abre la portada y
+el login, inicia sesión, lee sus elencos y su material (con las reglas de
+seguridad), descarga un PDF y abre su panel.
+
+```powershell
+firebase emulators:start                 # terminal 1
+npm run seed:demo                        # terminal 2
+npm run build
+# El servidor de producción debe apuntar a los emuladores:
+$env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; $env:FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"; $env:FIREBASE_STORAGE_EMULATOR_HOST="127.0.0.1:9199"; npm start
+npm run prueba:carga -- --usuarios=150 --duracion=120   # terminal 3
+```
+
+El informe (Markdown y JSON) queda en `pruebas-carga/`, que no se versiona.
+El criterio de aprobación es menos de 1 % de errores y el 95 % de cada paso
+bajo 3 s.
+
 ## Variables de entorno (`.env.local`, nunca en git)
 
 | Variable | Uso |
