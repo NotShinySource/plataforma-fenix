@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { useAuth } from "@/context/AuthContext";
+import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { puedeEntrarA, rolRequeridoParaRuta, RUTA_POR_ROL } from "@/lib/auth/rutas";
 import { SkeletonPagina } from "@/components/ui/Skeleton";
 
@@ -12,7 +12,7 @@ import { SkeletonPagina } from "@/components/ui/Skeleton";
  * caso en que la sesión de Firebase en el navegador se cerró o cambió
  * mientras la cookie seguía vigente, y evita mostrar la interfaz sin datos.
  */
-export default function IntranetLayout({
+function ProteccionIntranet({
   children,
 }: {
   children: React.ReactNode;
@@ -44,4 +44,16 @@ export default function IntranetLayout({
   }
 
   return <>{children}</>;
+}
+
+/**
+ * La sesión de Firebase solo se carga en la intranet y en las pantallas de
+ * acceso: el sitio público no la necesita y así carga más rápido.
+ */
+export default function IntranetLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <AuthProvider>
+      <ProteccionIntranet>{children}</ProteccionIntranet>
+    </AuthProvider>
+  );
 }
