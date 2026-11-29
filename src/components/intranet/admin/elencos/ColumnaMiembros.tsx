@@ -6,7 +6,7 @@ import { auth } from "@/lib/firebase/client";
 import { coincideNombre, nombreCompleto } from "@/lib/usuarios";
 import { CLASE_CAMPO } from "@/components/ui/estilos";
 import { useBusquedaPorRut } from "@/hooks/useBusquedaPorRut";
-import { agregarMiembroAction } from "@/app/(intranet)/admin/elencos/actions";
+import { agregarMiembroAction, cambiarCargoAction } from "@/app/(intranet)/admin/elencos/actions";
 import type { CargoDocente, ConId, MiembroElenco, UsuarioAdmin } from "@/types";
 
 const ETIQUETA_CARGO: Record<CargoDocente, string> = {
@@ -81,6 +81,31 @@ export function ColumnaMiembros({
   const [cargoDocente, setCargoDocente] = useState<CargoDocente>("titular");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cambiandoCargoId, setCambiandoCargoId] = useState<string | null>(null);
+  const [errorCargo, setErrorCargo] = useState<string | null>(null);
+
+  async function handleCambiarCargo(miembroId: string, nuevoCargo: CargoDocente) {
+    if (!auth.currentUser) return;
+    setErrorCargo(null);
+    setCambiandoCargoId(miembroId);
+    try {
+      const resultado = await cambiarCargoAction({
+        elencoId,
+        usuarioId: miembroId,
+        cargoDocente: nuevoCargo,
+        idTokenAdmin: await auth.currentUser.getIdToken(),
+      });
+      if (!resultado.ok) {
+        setErrorCargo(resultado.error ?? "No se pudo cambiar el cargo.");
+        return;
+      }
+      onAgregado();
+    } catch {
+      setErrorCargo("No se pudo cambiar el cargo. Intenta de nuevo.");
+    } finally {
+      setCambiandoCargoId(null);
+    }
+  }
 
   // Los listados traen el RUT enmascarado: un RUT completo se resuelve en el servidor.
   const busquedaRut = useBusquedaPorRut(busqueda);
@@ -161,11 +186,28 @@ export function ColumnaMiembros({
                 <p className="text-xs text-slate-600 font-mono">{miembro.rutEnmascarado ?? "—"}</p>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
-                {rol === "profesor" && (
-                  <span className="bg-terracotta/10 text-terracotta px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider">
-                    {membresia.cargoDocente ? ETIQUETA_CARGO[membresia.cargoDocente] : "—"}
-                  </span>
-                )}
+                {rol === "profesor" &&
+                  (permiteAgregar ? (
+                    // El titular queda como docente responsable; nombrar a
+                    // otro titular deja al anterior como asistente.
+                    <select
+                      value={membresia.cargoDocente ?? ""}
+                      onChange={(evento) =>
+                        handleCambiarCargo(membresia.usuarioId, evento.target.value as CargoDocente)
+                      }
+                      disabled={cambiandoCargoId === membresia.usuarioId}
+                      aria-label={`Cargo de ${nombre}`}
+                      className="bg-terracotta/10 text-terracotta pl-2.5 pr-7 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border-0 cursor-pointer disabled:opacity-60"
+                    >
+                      {!membresia.cargoDocente && <option value="">Sin cargo</option>}
+                      <option value="titular">{ETIQUETA_CARGO.titular}</option>
+                      <option value="asistente">{ETIQUETA_CARGO.asistente}</option>
+                    </select>
+                  ) : (
+                    <span className="bg-terracotta/10 text-terracotta px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider">
+                      {membresia.cargoDocente ? ETIQUETA_CARGO[membresia.cargoDocente] : "—"}
+                    </span>
+                  ))}
                 <button
                   type="button"
                   onClick={() => onQuitar(membresia.usuarioId, nombre)}
@@ -180,6 +222,12 @@ export function ColumnaMiembros({
           );
         })}
       </div>
+
+      {errorCargo && (
+        <p role="alert" className="text-xs font-semibold text-red-600 bg-red-50 border border-red-100 rounded-xl px-3 py-2">
+          {errorCargo}
+        </p>
+      )}
 
       {permiteAgregar && (
       <form onSubmit={handleAgregar} className="bg-white rounded-3xl border border-slate-100 shadow-sm p-5 space-y-3">
