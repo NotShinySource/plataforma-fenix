@@ -128,3 +128,9 @@ institución.
 9. **Retirar Vercel.** Borrar sus variables de entorno, desconectar el
    repositorio y revocar en Google Cloud la clave de la cuenta de servicio
    que usaba (`FIREBASE_ADMIN_PRIVATE_KEY`).
+
+## Licencia
+
+Copyright (c) 2026 Appa-tec. Todos los derechos reservados. El repositorio es
+público para consulta académica, pero no otorga permiso de uso, copia ni
+modificación. Ver [LICENSE](LICENSE).

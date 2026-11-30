@@ -2,6 +2,7 @@
   "name": "plataforma-fenix",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "overrides": {
     "jose": "5.9.6"
   },
