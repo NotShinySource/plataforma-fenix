@@ -19,13 +19,18 @@ export const ETIQUETA_ESTADO: Record<EstadoActivacion, { texto: string; estilo: 
 };
 
 export const ESTADO_EGRESADO = { texto: "Egresado", estilo: "bg-slate-200/70 text-slate-700" };
+export const ESTADO_SIN_ACCESO = { texto: "Sin acceso", estilo: "bg-slate-200/70 text-slate-700" };
 
 /** Estado que se muestra en la lista: una cuenta egresada lo dice antes que su activación. */
 export function estadoDe(usuario: UsuarioAdmin): { texto: string; estilo: string } {
-  return usuario.activo === false ? ESTADO_EGRESADO : ETIQUETA_ESTADO[usuario.estadoActivacion];
+  if (usuario.activo === false) {
+    return usuario.rol === "administrador" ? ESTADO_SIN_ACCESO : ESTADO_EGRESADO;
+  }
+  return ETIQUETA_ESTADO[usuario.estadoActivacion];
 }
 
-/** Un alumno egresa; un docente se da de baja. */
+/** Un alumno egresa; un docente se da de baja; a un administrador se le quita el acceso. */
 export function textoAccionEgreso(rol: RolUsuario): string {
-  return rol === "alumno" ? "Egresar" : "Dar de baja";
+  if (rol === "alumno") return "Egresar";
+  return rol === "administrador" ? "Quitar acceso" : "Dar de baja";
 }

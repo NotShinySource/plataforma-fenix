@@ -1,9 +1,11 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
 import { UserPlus } from "lucide-react";
 import { auth } from "@/lib/firebase/client";
 import { rutEsValido } from "@/lib/auth/rut";
+import { MAXIMO_ADMINISTRADORES } from "@/lib/usuarios";
 import { fechaAValorInput, formatearRutInput } from "@/lib/format";
 import { Modal } from "@/components/ui/Modal";
 import {
@@ -56,6 +58,9 @@ interface ModalCrearUsuarioProps {
 export function ModalCrearUsuario({ borrador, onBorrador, onCerrar, onCreado }: ModalCrearUsuarioProps) {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Solo para crear otra cuenta de administrador; no se guarda en el borrador.
+  const [password, setPassword] = useState("");
+  const esAdministrador = borrador.rol === "administrador";
 
   function cambiar<K extends keyof BorradorUsuario>(campo: K, valor: BorradorUsuario[K]) {
     onBorrador({ ...borrador, [campo]: valor });
@@ -69,11 +74,27 @@ export function ModalCrearUsuario({ borrador, onBorrador, onCerrar, onCreado }: 
       setError("El RUT ingresado no es válido (dígito verificador incorrecto).");
       return;
     }
-    if (!auth.currentUser) return;
+    const usuarioActual = auth.currentUser;
+    if (!usuarioActual) return;
 
     setEnviando(true);
+
+    // Dar permisos de administrador a otra persona exige confirmar la contraseña.
+    if (esAdministrador) {
+      try {
+        if (!usuarioActual.email) throw new Error("Sin correo");
+        const credencial = EmailAuthProvider.credential(usuarioActual.email, password);
+        await reauthenticateWithCredential(usuarioActual, credencial);
+      } catch {
+        setError("Tu contraseña no es correcta.");
+        setEnviando(false);
+        return;
+      }
+    }
+
     try {
-      const idTokenAdmin = await auth.currentUser.getIdToken();
+      // Tras reautenticar se pide un token nuevo, que lleva la hora de esa confirmación.
+      const idTokenAdmin = await usuarioActual.getIdToken(esAdministrador);
       const resultado = await crearUsuarioAction({
         ...borrador,
         emailApoderado: borrador.rol === "alumno" ? borrador.emailApoderado : "",
@@ -96,7 +117,7 @@ export function ModalCrearUsuario({ borrador, onBorrador, onCerrar, onCreado }: 
   return (
     <Modal
       titulo="Nuevo usuario"
-      subtitulo="Alta de alumnos y docentes"
+      subtitulo="Alta de alumnos, docentes y administradores"
       icono={UserPlus}
       ancho="lg"
       bloqueado={enviando}
@@ -105,14 +126,14 @@ export function ModalCrearUsuario({ borrador, onBorrador, onCerrar, onCreado }: 
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         <div>
           <span className={CLASE_ETIQUETA}>Rol</span>
-          <div className="grid grid-cols-2 gap-2">
-            {(["alumno", "profesor"] as const).map((opcion) => (
+          <div className="grid grid-cols-3 gap-2">
+            {(["alumno", "profesor", "administrador"] as const).map((opcion) => (
               <button
                 key={opcion}
                 type="button"
                 onClick={() => cambiar("rol", opcion)}
                 aria-pressed={borrador.rol === opcion}
-                className={`py-3 rounded-xl text-sm font-bold border transition-all ${
+                className={`py-3 px-1 rounded-xl text-xs sm:text-sm font-bold border transition-all ${
                   borrador.rol === opcion
                     ? "bg-primary text-white border-primary shadow-md shadow-primary/20"
                     : "bg-slate-50 text-slate-700 border-slate-200 hover:border-primary/40"
@@ -208,6 +229,31 @@ export function ModalCrearUsuario({ borrador, onBorrador, onCerrar, onCreado }: 
           correo registrado.
         </p>
 
+        {esAdministrador && (
+          <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+            <p className="text-xs text-amber-800 font-semibold leading-relaxed">
+              Esta persona tendrá los mismos permisos que tú: usuarios, elencos, clases, avisos y la
+              página pública. Puede haber hasta {MAXIMO_ADMINISTRADORES} cuentas de administrador activas. Para traspasar el
+              cargo, crea la cuenta nueva y después quita el acceso a la anterior. Su enlace de
+              activación llega a su correo; el botón «Enlace» no está disponible para
+              administradores.
+            </p>
+            <div>
+              <label htmlFor="passwordCrearAdmin" className={CLASE_ETIQUETA}>
+                Confirma con tu contraseña
+              </label>
+              <input
+                id="passwordCrearAdmin"
+                type="password"
+                value={password}
+                onChange={(evento) => setPassword(evento.target.value)}
+                autoComplete="current-password"
+                className={CLASE_CAMPO}
+              />
+            </div>
+          </div>
+        )}
+
         {error && (
           <p role="alert" className={CLASE_ERROR}>
             {error}
@@ -218,7 +264,11 @@ export function ModalCrearUsuario({ borrador, onBorrador, onCerrar, onCreado }: 
           <button type="button" onClick={onCerrar} disabled={enviando} className={CLASE_BOTON_SECUNDARIO}>
             Cancelar
           </button>
-          <button type="submit" disabled={enviando} className={CLASE_BOTON_PRIMARIO}>
+          <button
+            type="submit"
+            disabled={enviando || (esAdministrador && !password)}
+            className={CLASE_BOTON_PRIMARIO}
+          >
             {enviando ? "Creando..." : "Crear usuario"}
           </button>
         </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, EyeOff, GraduationCap, KeyRound, Mail, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Eye, EyeOff, GraduationCap, KeyRound, Mail, Pencil, RotateCcw, ShieldOff, Trash2 } from "lucide-react";
 import { auth } from "@/lib/firebase/client";
 import { fechaEliminacionEgresado } from "@/lib/egreso";
 import { formatearFecha } from "@/lib/format";
@@ -56,8 +56,9 @@ export interface AccionesUsuario {
 }
 
 /**
- * Acciones por usuario. Enlace, Egresar y Eliminar no aplican a
- * administradores. Una cuenta egresada no recibe enlaces: se reactiva primero.
+ * Acciones por usuario. A otro administrador solo se le quita o devuelve el
+ * acceso; nunca recibe enlaces ni se elimina, y la cuenta propia solo se
+ * edita. Una cuenta egresada no recibe enlaces: se reactiva primero.
  */
 function AccionesFila({
   usuario,
@@ -69,6 +70,8 @@ function AccionesFila({
 }: AccionesUsuario & { usuario: UsuarioAdmin }) {
   const nombre = nombreCompleto(usuario);
   const egresado = usuario.activo === false;
+  const esAdministrador = usuario.rol === "administrador";
+  const esPropia = auth.currentUser?.uid === usuario.id;
   const base = "inline-flex items-center gap-1.5 px-3 py-2 rounded-xl font-bold text-xs transition-all";
   return (
     <div className="inline-flex items-center gap-2">
@@ -81,7 +84,32 @@ function AccionesFila({
         <Pencil className="w-3.5 h-3.5" />
         Editar
       </button>
-      {usuario.rol !== "administrador" && (
+      {esAdministrador ? (
+        // Otra cuenta de administrador: solo se le quita o devuelve el
+        // acceso (traspaso del cargo). La propia no se toca desde aquí.
+        !esPropia &&
+        (egresado ? (
+          <button
+            type="button"
+            onClick={() => onReactivar(usuario)}
+            aria-label={`Devolver el acceso a ${nombre}`}
+            className={`${base} bg-emerald-50 hover:bg-emerald-100 text-emerald-700`}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reactivar
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onEgresar(usuario)}
+            aria-label={`${textoAccionEgreso(usuario.rol)}: ${nombre}`}
+            className={`${base} bg-slate-100 hover:bg-slate-200 text-slate-700`}
+          >
+            <ShieldOff className="w-3.5 h-3.5" />
+            {textoAccionEgreso(usuario.rol)}
+          </button>
+        ))
+      ) : (
         <>
           {egresado ? (
             <button
@@ -130,7 +158,10 @@ function AccionesFila({
   );
 }
 
-/** Insignia de estado; una cuenta egresada indica desde cuándo puede eliminarse. */
+/**
+ * Insignia de estado; una cuenta egresada indica desde cuándo puede
+ * eliminarse. Un administrador sin acceso nunca se elimina en bloque.
+ */
 function EstadoUsuario({ usuario }: { usuario: UsuarioAdmin }) {
   const estado = estadoDe(usuario);
   return (
@@ -138,7 +169,7 @@ function EstadoUsuario({ usuario }: { usuario: UsuarioAdmin }) {
       <span className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap ${estado.estilo}`}>
         {estado.texto}
       </span>
-      {usuario.activo === false && usuario.fechaEgreso && (
+      {usuario.activo === false && usuario.rol !== "administrador" && usuario.fechaEgreso && (
         <span className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
           Eliminable desde el {formatearFecha(fechaEliminacionEgresado(usuario.fechaEgreso))}
         </span>
