@@ -4,7 +4,7 @@ import { FieldValue, type WithFieldValue } from "firebase-admin/firestore";
 import { authAdmin, dbAdmin } from "@/lib/firebase/admin";
 import { identificadorDesdeRut } from "@/lib/seguridad/cifrado";
 import { cifrarDatosPrivados } from "@/lib/seguridad/datos-privados";
-import type { DatosPrivados, Usuario } from "@/types";
+import type { DatosPrivados, MiembroElenco, Usuario } from "@/types";
 
 export type ResultadoCrearCuenta =
   | { ok: true; uid: string }
@@ -26,7 +26,12 @@ function esErrorConCodigo(error: unknown, codigo: string): boolean {
  * custom claim, y los documentos `usuarios/{uid}` y `datos_privados/{uid}`
  * (cifrado). La persona entra después con el enlace de activación.
  *
- * Quien llama ya validó los datos y verificó que es un administrador.
+ * Si se indican `elencoIdsAlumno`, las membresías de alumno se guardan en el
+ * mismo lote que el perfil: una cuenta recién creada no puede ser miembro de
+ * ningún elenco, así que no hace falta consultarlas antes.
+ *
+ * Quien llama ya validó los datos, verificó que es un administrador y, si
+ * pasa elencos, que estén activos.
  */
 export async function crearCuentaPendiente(entrada: {
   rol: "alumno" | "profesor";
@@ -35,6 +40,7 @@ export async function crearCuentaPendiente(entrada: {
   /** RUT ya validado y con formato 12.345.678-9. */
   rut: string;
   datos: Omit<DatosPrivados, "rut">;
+  elencoIdsAlumno?: string[];
 }): Promise<ResultadoCrearCuenta> {
   let uid: string;
   try {
@@ -69,6 +75,18 @@ export async function crearCuentaPendiente(entrada: {
       ...cifrarDatosPrivados({ rut: entrada.rut, ...entrada.datos }),
       fechaActualizacion: FieldValue.serverTimestamp(),
     });
+    if (entrada.rol === "alumno") {
+      for (const elencoId of new Set(entrada.elencoIdsAlumno ?? [])) {
+        const membresia: WithFieldValue<MiembroElenco> = {
+          elencoId,
+          usuarioId: uid,
+          rolEnElenco: "alumno",
+          fechaIngreso: FieldValue.serverTimestamp(),
+          activo: true,
+        };
+        batch.set(dbAdmin.collection("miembros_elenco").doc(`${elencoId}_${uid}`), membresia);
+      }
+    }
     await batch.commit();
     return { ok: true, uid };
   } catch (error) {

@@ -12,6 +12,7 @@ import {
   type AlumnoParaImportar,
 } from "@/lib/importacion/matricula";
 import { identificadorDesdeRut } from "@/lib/seguridad/cifrado";
+import { rutEsValido } from "@/lib/auth/rut";
 import { validarDatosPersonales } from "@/lib/validacion";
 import type { MiembroElenco } from "@/types";
 
@@ -27,40 +28,99 @@ export type ImportarAlumnosResultado =
   | { ok: true; resultados: ResultadoAlumnoImportado[] }
   | { ok: false; error: string };
 
-/** uid de la cuenta con ese RUT, o null si no existe. */
-async function uidExistente(rut: string): Promise<string | null> {
-  try {
-    return (await authAdmin.getUserByEmail(identificadorDesdeRut(rut))).uid;
-  } catch {
-    return null;
-  }
-}
+/** Alumnos que se procesan a la vez dentro de un lote. */
+const PARALELISMO = 5;
 
-/** Agrega al alumno a los elencos indicados que estén activos y donde aún no sea miembro. */
-async function asignarElencos(uid: string, elencoIds: string[], activos: Set<string>): Promise<number> {
+/**
+ * Agrega a un alumno que ya tenía cuenta a los elencos indicados que estén
+ * activos y donde aún no sea miembro. Las membresías se leen en una sola
+ * consulta (`getAll`) y se guardan en un solo lote.
+ */
+async function asignarElencos(uid: string, elencoIds: string[]): Promise<number> {
+  if (elencoIds.length === 0) return 0;
+  const referencias = elencoIds.map((elencoId) =>
+    dbAdmin.collection("miembros_elenco").doc(`${elencoId}_${uid}`)
+  );
+  const actuales = await dbAdmin.getAll(...referencias);
   const batch = dbAdmin.batch();
   let agregados = 0;
-  for (const elencoId of elencoIds) {
-    if (!activos.has(elencoId)) continue;
-    const referencia = dbAdmin.collection("miembros_elenco").doc(`${elencoId}_${uid}`);
-    const actual = await referencia.get();
-    if (actual.exists && actual.data()?.activo === true) continue;
+  actuales.forEach((actual, i) => {
+    if (actual.exists && actual.data()?.activo === true) return;
     const membresia: WithFieldValue<MiembroElenco> = {
-      elencoId,
+      elencoId: elencoIds[i],
       usuarioId: uid,
       rolEnElenco: "alumno",
       fechaIngreso: FieldValue.serverTimestamp(),
       activo: true,
     };
-    batch.set(referencia, membresia);
+    batch.set(referencias[i], membresia);
     agregados++;
-  }
+  });
   if (agregados > 0) await batch.commit();
   return agregados;
 }
 
 const textoElencos = (cantidad: number) =>
   cantidad === 0 ? "" : ` y se agregó a ${cantidad} elenco${cantidad === 1 ? "" : "s"}`;
+
+/** Ejecuta `tarea` sobre cada elemento, con a lo más `limite` en curso a la vez. */
+async function enParalelo<T, R>(elementos: T[], limite: number, tarea: (elemento: T) => Promise<R>): Promise<R[]> {
+  const resultados: R[] = new Array(elementos.length);
+  let siguiente = 0;
+  async function trabajador() {
+    while (siguiente < elementos.length) {
+      const i = siguiente++;
+      resultados[i] = await tarea(elementos[i]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limite, elementos.length) }, trabajador));
+  return resultados;
+}
+
+/**
+ * Importa un alumno. Primero intenta crear la cuenta; solo si el RUT ya
+ * estaba registrado se consulta esa cuenta, para no gastar una consulta
+ * previa en cada alumno nuevo.
+ */
+async function importarAlumno(alumno: AlumnoParaImportar, activos: Set<string>): Promise<ResultadoAlumnoImportado> {
+  const clave = String(alumno.clave ?? "");
+  const problemas = problemasAlumno(alumno);
+  const primerProblema = Object.values(problemas)[0];
+  if (primerProblema) return { clave, estado: "error", mensaje: primerProblema };
+
+  const rut = formatearRutInput(alumno.rut);
+  const elencoIds = [
+    ...new Set((alumno.elencoIds ?? []).filter((id) => typeof id === "string" && activos.has(id))),
+  ];
+
+  try {
+    const datos = validarDatosPersonales("alumno", alumno);
+    if (!datos.ok) return { clave, estado: "error", mensaje: datos.error };
+
+    const creada = await crearCuentaPendiente({
+      rol: "alumno",
+      nombres: normalizarEspacios(alumno.nombres),
+      apellidos: normalizarEspacios(alumno.apellidos),
+      rut,
+      datos: datos.datos,
+      elencoIdsAlumno: elencoIds,
+    });
+    if (creada.ok) {
+      return { clave, estado: "creado", mensaje: `Cuenta creada${textoElencos(elencoIds.length)}.` };
+    }
+    if (!creada.yaExiste) return { clave, estado: "error", mensaje: creada.error };
+
+    const existente = await authAdmin.getUserByEmail(identificadorDesdeRut(rut));
+    if (existente.customClaims?.rol !== "alumno") {
+      return { clave, estado: "error", mensaje: "Ese RUT pertenece a una cuenta de docente o de la Dirección." };
+    }
+    const agregados = await asignarElencos(existente.uid, elencoIds);
+    return { clave, estado: "existente", mensaje: `Ya tenía cuenta: no se duplicó${textoElencos(agregados)}.` };
+  } catch (error) {
+    console.error("Error importando un alumno:", error);
+    return { clave, estado: "error", mensaje: "No se pudo importar. Intenta de nuevo." };
+  }
+}
 
 /**
  * Importa un lote de alumnos revisados en la vista previa. Cada alumno se
@@ -71,7 +131,13 @@ const textoElencos = (cantidad: number) =>
  *   cada familia la activa desde "Primera vez o recuperar contraseña");
  * - RUT ya registrado como alumno: no se duplica; solo se agrega a los
  *   elencos indicados;
- * - RUT de un docente o de la Dirección: se rechaza.
+ * - RUT de un docente o de la Dirección: se rechaza;
+ * - RUT repetido dentro del mismo lote: se rechaza la repetición, porque dos
+ *   creaciones simultáneas de la misma cuenta podrían cruzarse.
+ *
+ * Los alumnos se procesan de a varios a la vez: cada uno espera respuestas
+ * de Authentication y de Firestore, y hacerlo uno por uno multiplicaba esa
+ * espera por el tamaño del lote.
  */
 export async function importarAlumnosAction(input: {
   idTokenAdmin: string;
@@ -89,55 +155,17 @@ export async function importarAlumnosAction(input: {
   const elencosSnap = await dbAdmin.collection("elencos").get();
   const activos = new Set(elencosSnap.docs.filter((d) => d.data().activo !== false).map((d) => d.id));
 
-  const resultados: ResultadoAlumnoImportado[] = [];
-  for (const alumno of input.alumnos) {
-    const clave = String(alumno.clave ?? "");
-    const problemas = problemasAlumno(alumno);
-    const primerProblema = Object.values(problemas)[0];
-    if (primerProblema) {
-      resultados.push({ clave, estado: "error", mensaje: primerProblema });
-      continue;
+  const rutsVistos = new Set<string>();
+  const resultados = await enParalelo(input.alumnos, PARALELISMO, async (alumno) => {
+    const rut = rutEsValido(String(alumno.rut ?? "")) ? formatearRutInput(alumno.rut) : null;
+    if (rut) {
+      if (rutsVistos.has(rut)) {
+        return { clave: String(alumno.clave ?? ""), estado: "error", mensaje: "RUT repetido en la importación." } as const;
+      }
+      rutsVistos.add(rut);
     }
-
-    const rut = formatearRutInput(alumno.rut);
-    const elencoIds = [...new Set((alumno.elencoIds ?? []).filter((id) => typeof id === "string"))];
-
-    try {
-      const uid = await uidExistente(rut);
-      if (uid) {
-        const claims = (await authAdmin.getUser(uid)).customClaims;
-        if (claims?.rol !== "alumno") {
-          resultados.push({ clave, estado: "error", mensaje: "Ese RUT pertenece a una cuenta de docente o de la Dirección." });
-          continue;
-        }
-        const agregados = await asignarElencos(uid, elencoIds, activos);
-        resultados.push({ clave, estado: "existente", mensaje: `Ya tenía cuenta: no se duplicó${textoElencos(agregados)}.` });
-        continue;
-      }
-
-      const datos = validarDatosPersonales("alumno", alumno);
-      if (!datos.ok) {
-        resultados.push({ clave, estado: "error", mensaje: datos.error });
-        continue;
-      }
-      const creada = await crearCuentaPendiente({
-        rol: "alumno",
-        nombres: normalizarEspacios(alumno.nombres),
-        apellidos: normalizarEspacios(alumno.apellidos),
-        rut,
-        datos: datos.datos,
-      });
-      if (!creada.ok) {
-        resultados.push({ clave, estado: "error", mensaje: creada.error });
-        continue;
-      }
-      const agregados = await asignarElencos(creada.uid, elencoIds, activos);
-      resultados.push({ clave, estado: "creado", mensaje: `Cuenta creada${textoElencos(agregados)}.` });
-    } catch (error) {
-      console.error("Error importando un alumno:", error);
-      resultados.push({ clave, estado: "error", mensaje: "No se pudo importar. Intenta de nuevo." });
-    }
-  }
+    return importarAlumno(alumno, activos);
+  });
 
   return { ok: true, resultados };
 }
