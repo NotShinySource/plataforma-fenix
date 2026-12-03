@@ -17,7 +17,9 @@ import {
   obtenerDatosPrivadosAction,
 } from "@/app/(intranet)/admin/usuarios/actions";
 import type { UsuarioAdmin } from "@/types";
+import type { MatriculaInput } from "@/lib/validacion";
 import { CamposContacto } from "./CamposContacto";
+import { CamposMatricula, matriculaAFormulario } from "./CamposMatricula";
 import { ETIQUETA_ROL } from "./etiquetas";
 
 interface ModalEditarUsuarioProps {
@@ -37,6 +39,7 @@ export function ModalEditarUsuario({ usuario, onCerrar, onGuardado }: ModalEdita
   const [fecha, setFecha] = useState("");
   const [email, setEmail] = useState("");
   const [emailApoderado, setEmailApoderado] = useState("");
+  const [matricula, setMatricula] = useState<MatriculaInput>({});
   const [rut, setRut] = useState<string | null>(null);
   const [errorFicha, setErrorFicha] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -62,6 +65,7 @@ export function ModalEditarUsuario({ usuario, onCerrar, onGuardado }: ModalEdita
         setFecha(resultado.datos.fechaNacimiento);
         setEmail(resultado.datos.email ?? "");
         setEmailApoderado(resultado.datos.emailApoderado ?? "");
+        setMatricula(matriculaAFormulario(resultado.datos.matricula));
       } catch {
         if (!cancelado) setErrorFicha("No se pudieron cargar los datos del usuario.");
       }
@@ -88,6 +92,7 @@ export function ModalEditarUsuario({ usuario, onCerrar, onGuardado }: ModalEdita
         fechaNacimiento: fecha,
         email,
         emailApoderado: usuario.rol === "alumno" ? emailApoderado : "",
+        matricula: usuario.rol === "alumno" ? matricula : undefined,
         idTokenAdmin,
       });
 
@@ -181,6 +186,10 @@ export function ModalEditarUsuario({ usuario, onCerrar, onGuardado }: ModalEdita
           onEmail={setEmail}
           onEmailApoderado={setEmailApoderado}
         />
+
+        {usuario.rol === "alumno" && (
+          <CamposMatricula prefijoId="editar" valores={matricula} onCambio={setMatricula} />
+        )}
 
         {mensajeError && (
           <p role="alert" className={CLASE_ERROR}>

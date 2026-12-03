@@ -95,6 +95,24 @@ describe("cifrarDatosPrivados / descifrarDatosPrivados", () => {
     expect(descifrarDatosPrivados(cifrarDatosPrivados(datos))).toEqual(datos);
   });
 
+  it("cifra la ficha de matrícula sin dejar datos legibles", () => {
+    const datos = {
+      rut: "12.345.678-5",
+      emailApoderado: "apoderado@gmail.com",
+      fechaNacimiento: "2012-05-17",
+      matricula: {
+        nombreApoderado: "Marta Vega",
+        rutApoderado: "11.111.111-1",
+        celularApoderado: "+56 9 1234 5678",
+        instrumento: "becado" as const,
+        colegio: "Liceo Ficticio",
+      },
+    };
+    const guardado = cifrarDatosPrivados(datos);
+    expect(JSON.stringify(guardado)).not.toMatch(/Marta|11\.111|1234 5678|becado|Liceo/);
+    expect(descifrarDatosPrivados(guardado)).toEqual(datos);
+  });
+
   it("falla si falta un campo obligatorio", () => {
     expect(() => descifrarDatosPrivados({ rutCifrado: cifrar("12.345.678-5") })).toThrow(/incompleto/);
   });

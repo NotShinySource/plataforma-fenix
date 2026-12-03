@@ -88,10 +88,40 @@ describe("resolverElenco", () => {
 describe("leerHoja", () => {
   it("lee la plantilla de la plataforma", () => {
     const resultado = leerHoja(
-      ["Nombres", "Apellidos", "RUT", "Fecha de nacimiento", "Correo del apoderado", "Correo del alumno", "Elenco"],
       [
-        ["Ana", "Rojas Vega", "241112225", new Date(Date.UTC(2012, 3, 18)), "APO@Ejemplo.cl", "", "Coro · Niños; Banda de Concierto · Inicial"],
-        ["", "", "", "", "", "", ""],
+        "Nombres",
+        "Apellidos",
+        "RUT",
+        "Fecha de nacimiento",
+        "Correo del apoderado",
+        "Correo del alumno",
+        "Elenco",
+        "Nombre del apoderado",
+        "RUT del apoderado",
+        "Celular del apoderado",
+        "Instrumento",
+        "Celular del alumno",
+        "Colegio",
+        "Dirección",
+      ],
+      [
+        [
+          "Ana",
+          "Rojas Vega",
+          "241112225",
+          new Date(Date.UTC(2012, 3, 18)),
+          "APO@Ejemplo.cl",
+          "",
+          "Coro · Niños; Banda de Concierto · Inicial",
+          "MARTA VEGA",
+          "123456785",
+          "9 1234 5678",
+          "Becado",
+          "",
+          "Liceo Ficticio",
+          "",
+        ],
+        ["", "", "", "", "", "", "", "", "", "", "", "", "", ""],
       ],
     );
     expect(resultado.ok).toBe(true);
@@ -104,6 +134,13 @@ describe("leerHoja", () => {
       fechaNacimiento: "2012-04-18",
       emailApoderado: "apo@ejemplo.cl",
       elencos: [{ texto: "Coro · Niños" }, { texto: "Banda de Concierto · Inicial" }],
+      matricula: {
+        nombreApoderado: "Marta Vega",
+        rutApoderado: "12.345.678-5",
+        celularApoderado: "+56 9 1234 5678",
+        instrumento: "becado",
+        colegio: "Liceo Ficticio",
+      },
     });
     expect(resultado.avisos).toEqual([]);
   });
@@ -134,8 +171,10 @@ describe("leerHoja", () => {
       edad: "13",
       fechaNacimiento: "",
       elencos: [{ escuela: "Banda de Concierto", texto: "Inicial" }],
+      matricula: { rutApoderado: "11.111.111-1" },
     });
     expect(resultado.avisos.join(" ")).toContain("trae la edad");
+    expect(resultado.avisos.join(" ")).toContain("datos obligatorios de la matrícula");
   });
 
   it("rechaza un archivo sin columna de RUT o de nombres", () => {
@@ -154,6 +193,7 @@ describe("agruparPorRut", () => {
     edad: "",
     emailApoderado: "apo@ejemplo.cl",
     email: datos.email ?? "",
+    matricula: {},
     elencos: [{ escuela: "Banda de Concierto", texto: elenco }],
   });
 
@@ -177,6 +217,13 @@ describe("agruparPorRut", () => {
   });
 });
 
+const MATRICULA_VALIDA = {
+  nombreApoderado: "Marta Rojas",
+  rutApoderado: "12.345.678-5",
+  celularApoderado: "+56 9 1234 5678",
+  instrumento: "propio",
+};
+
 describe("problemasAlumno y rutsRepetidos", () => {
   const valido: AlumnoParaImportar = {
     clave: "fila-2",
@@ -186,6 +233,7 @@ describe("problemasAlumno y rutsRepetidos", () => {
     fechaNacimiento: "2012-04-18",
     emailApoderado: "apo@ejemplo.cl",
     email: "",
+    matricula: MATRICULA_VALIDA,
     elencoIds: [],
   };
 
@@ -204,6 +252,20 @@ describe("problemasAlumno y rutsRepetidos", () => {
       email: "malo",
     });
     expect(Object.keys(problemas).sort()).toEqual(["email", "emailApoderado", "fechaNacimiento", "nombres", "rut"]);
+  });
+
+  it("exige los datos del apoderado y el instrumento, y no el colegio ni la dirección", () => {
+    const problemas = problemasAlumno({ ...valido, matricula: {} });
+    expect(Object.keys(problemas).sort()).toEqual(["celularApoderado", "instrumento", "nombreApoderado", "rutApoderado"]);
+    expect(problemasAlumno({ ...valido, matricula: { ...MATRICULA_VALIDA, colegio: "", direccion: "" } })).toEqual({});
+  });
+
+  it("rechaza un RUT de apoderado con dígito malo y un celular que no es móvil", () => {
+    const problemas = problemasAlumno({
+      ...valido,
+      matricula: { ...MATRICULA_VALIDA, rutApoderado: "12.345.678-9", celularApoderado: "55 2 123456", celular: "123" },
+    });
+    expect(Object.keys(problemas).sort()).toEqual(["celular", "celularApoderado", "rutApoderado"]);
   });
 
   it("detecta RUT repetidos entre alumnos distintos", () => {

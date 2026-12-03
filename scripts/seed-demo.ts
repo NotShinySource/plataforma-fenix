@@ -105,6 +105,13 @@ async function crearAlumno(datos: (typeof ALUMNOS_DEMO)[number]): Promise<string
       rut,
       fechaNacimiento: datos.nacimiento,
       emailApoderado: `apoderado.${datos.nombres.toLowerCase()}@ejemplo.cl`,
+      // Ficha de matrícula ficticia.
+      matricula: {
+        nombreApoderado: `Apoderado de ${datos.nombres}`,
+        rutApoderado: "11.111.111-1",
+        celularApoderado: "+56 9 1111 1111",
+        instrumento: datos.nombres.length % 2 ? "becado" : "propio",
+      },
     }),
     fechaActualizacion: FieldValue.serverTimestamp(),
   });

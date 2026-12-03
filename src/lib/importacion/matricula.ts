@@ -1,6 +1,16 @@
 import { limpiarRut, rutEsValido } from "@/lib/auth/rut";
 import { claveComparacion, normalizarEspacios } from "@/lib/elencos";
-import { esEmailValido, esFechaNacimientoValida, normalizarEmail, validarNombres } from "@/lib/validacion";
+import {
+  esEmailValido,
+  esFechaNacimientoValida,
+  interpretarInstrumento,
+  normalizarCelular,
+  normalizarEmail,
+  problemasMatricula,
+  validarNombres,
+  type MatriculaInput,
+} from "@/lib/validacion";
+import type { DatosMatricula } from "@/types";
 
 /**
  * Importación de alumnos desde Excel. Funciones puras: leen las filas, las
@@ -9,7 +19,8 @@ import { esEmailValido, esFechaNacimientoValida, normalizarEmail, validarNombres
  *
  * Acepta dos formatos:
  * - la plantilla de la plataforma: Nombres, Apellidos, RUT, Fecha de
- *   nacimiento, Correo del apoderado, Correo del alumno, Elenco;
+ *   nacimiento, Correo del apoderado, Correo del alumno, Elenco y los datos
+ *   de la ficha de matrícula (apoderado, instrumento, colegio, dirección);
  * - la exportación del formulario de matrícula 2026 (Google Forms): nombre
  *   completo, edad en vez de fecha de nacimiento y una columna por escuela con
  *   el nivel elegido. Trae una fila por elenco, así que un mismo alumno puede
@@ -29,7 +40,8 @@ type Campo =
   | "edad"
   | "emailApoderado"
   | "email"
-  | "elenco";
+  | "elenco"
+  | keyof DatosMatricula;
 
 /** Encabezados reconocidos, ya normalizados (sin tildes, minúsculas, sin ":"). */
 const ALIAS: Record<Campo, string[]> = {
@@ -42,7 +54,40 @@ const ALIAS: Record<Campo, string[]> = {
   emailApoderado: ["correo del apoderado", "correo apoderado", "correo electronico apoderado"],
   email: ["correo del alumno", "correo alumno", "correo electronico alumno"],
   elenco: ["elenco", "elencos"],
+  nombreApoderado: ["nombre completo apoderado", "nombre del apoderado", "nombre apoderado"],
+  rutApoderado: ["rut apoderado", "rut del apoderado"],
+  celularApoderado: ["celular apoderado", "celular del apoderado", "telefono apoderado", "telefono del apoderado"],
+  instrumento: ["su instrumento es", "instrumento"],
+  celular: ["celular alumno", "celular del alumno", "celular"],
+  colegio: ["colegio alumno", "colegio del alumno", "colegio"],
+  direccion: ["direccion apoderado", "direccion", "domicilio"],
 };
+
+/** Campos de la ficha de matrícula, en el orden de la plantilla. */
+export const CAMPOS_MATRICULA: (keyof DatosMatricula)[] = [
+  "nombreApoderado",
+  "rutApoderado",
+  "celularApoderado",
+  "instrumento",
+  "celular",
+  "colegio",
+  "direccion",
+];
+
+/** Deja cada dato de matrícula en el formato final cuando se reconoce; si no, tal cual para corregirlo. */
+export function normalizarMatriculaLeida(matricula: MatriculaInput): MatriculaInput {
+  const resultado: MatriculaInput = {};
+  for (const campo of CAMPOS_MATRICULA) {
+    const valor = normalizarEspacios(matricula[campo] ?? "");
+    if (!valor) continue;
+    if (campo === "rutApoderado") resultado[campo] = normalizarRut(valor);
+    else if (campo === "celularApoderado" || campo === "celular") resultado[campo] = normalizarCelular(valor) ?? valor;
+    else if (campo === "instrumento") resultado[campo] = interpretarInstrumento(valor) ?? valor;
+    else if (campo === "nombreApoderado") resultado[campo] = capitalizarSiHaceFalta(valor);
+    else resultado[campo] = valor;
+  }
+  return resultado;
+}
 
 /** Columnas del formulario de matrícula que indican el nivel elegido en cada escuela. */
 const COLUMNAS_ESCUELA: Record<string, string> = {
@@ -80,6 +125,7 @@ export interface FilaLeida {
   edad: string;
   emailApoderado: string;
   email: string;
+  matricula: MatriculaInput;
   elencos: SolicitudElenco[];
 }
 
@@ -194,6 +240,14 @@ export function leerHoja(encabezados: string[], filas: unknown[][]): ResultadoLe
     );
   }
   if (!tieneNombres) avisos.push("El nombre completo se separó en nombres y apellidos (los dos últimos): revísalo.");
+  const faltantes = (["nombreApoderado", "rutApoderado", "celularApoderado", "instrumento"] as const).filter(
+    (campo) => columna[campo] === undefined,
+  );
+  if (faltantes.length > 0) {
+    avisos.push(
+      "El archivo no trae todos los datos obligatorios de la matrícula (nombre, RUT y celular del apoderado, e instrumento): hay que completarlos en cada fila.",
+    );
+  }
 
   const celda = (fila: unknown[], campo: Campo) =>
     columna[campo] === undefined ? "" : textoDeCelda(fila[columna[campo]!]);
@@ -224,6 +278,9 @@ export function leerHoja(encabezados: string[], filas: unknown[][]): ResultadoLe
       edad: celda(fila, "edad"),
       emailApoderado: normalizarEmail(celda(fila, "emailApoderado")),
       email: normalizarEmail(celda(fila, "email")),
+      matricula: normalizarMatriculaLeida(
+        Object.fromEntries(CAMPOS_MATRICULA.map((campo) => [campo, celda(fila, campo)])),
+      ),
       elencos,
     });
   });
@@ -267,6 +324,7 @@ export interface AlumnoImportacion {
   edad: string;
   emailApoderado: string;
   email: string;
+  matricula: MatriculaInput;
   elencoIds: string[];
   /** Lo que el archivo pedía y no coincide con ningún elenco activo. */
   elencosSinResolver: string[];
@@ -299,6 +357,7 @@ export function agruparPorRut(filas: FilaLeida[], elencos: ElencoDisponible[]): 
         edad: fila.edad,
         emailApoderado: fila.emailApoderado,
         email: fila.email,
+        matricula: { ...fila.matricula },
         elencoIds: [],
         elencosSinResolver: [],
       };
@@ -309,6 +368,9 @@ export function agruparPorRut(filas: FilaLeida[], elencos: ElencoDisponible[]): 
     alumno.filasOrigen.push(fila.numeroFila);
     for (const campo of ["nombres", "apellidos", "fechaNacimiento", "edad", "emailApoderado", "email"] as const) {
       if (!alumno[campo] && fila[campo]) alumno[campo] = fila[campo];
+    }
+    for (const campo of CAMPOS_MATRICULA) {
+      if (!alumno.matricula[campo] && fila.matricula[campo]) alumno.matricula[campo] = fila.matricula[campo];
     }
     for (const solicitud of fila.elencos) {
       const elencoId = resolverElenco(solicitud, elencos);
@@ -322,7 +384,7 @@ export function agruparPorRut(filas: FilaLeida[], elencos: ElencoDisponible[]): 
   return alumnos;
 }
 
-export type CampoConProblema = "nombres" | "rut" | "fechaNacimiento" | "emailApoderado" | "email";
+export type CampoConProblema = "nombres" | "rut" | "fechaNacimiento" | "emailApoderado" | "email" | keyof DatosMatricula;
 
 /** Datos que se envían al servidor por cada alumno. */
 export interface AlumnoParaImportar {
@@ -333,6 +395,7 @@ export interface AlumnoParaImportar {
   fechaNacimiento: string;
   emailApoderado: string;
   email: string;
+  matricula: MatriculaInput;
   elencoIds: string[];
 }
 
@@ -356,7 +419,7 @@ export function problemasAlumno(alumno: AlumnoParaImportar): Partial<Record<Camp
 
   const email = normalizarEmail(alumno.email);
   if (email && !esEmailValido(email)) problemas.email = "El correo del alumno no es válido.";
-  return problemas;
+  return { ...problemas, ...problemasMatricula(alumno.matricula ?? {}) };
 }
 
 /** Claves de los alumnos cuyo RUT se repite con otro de la lista (por ejemplo, tras corregirlo a mano). */

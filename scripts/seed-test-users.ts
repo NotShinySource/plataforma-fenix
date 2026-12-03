@@ -125,6 +125,17 @@ async function seedUsuario(
     fechaNacimiento: datos.fechaNacimiento,
     ...(datos.email ? { email: datos.email } : {}),
     ...(datos.emailApoderado ? { emailApoderado: datos.emailApoderado } : {}),
+    // Ficha de matrícula ficticia: solo los alumnos la tienen.
+    ...(datos.emailApoderado
+      ? {
+          matricula: {
+            nombreApoderado: "Apoderado Ficticio",
+            rutApoderado: "11.111.111-1",
+            celularApoderado: "+56 9 1111 1111",
+            instrumento: "propio" as const,
+          },
+        }
+      : {}),
   };
 
   const batch = dbAdmin.batch();

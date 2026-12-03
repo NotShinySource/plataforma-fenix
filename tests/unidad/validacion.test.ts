@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   esEmailValido,
   esFechaNacimientoValida,
+  interpretarInstrumento,
+  normalizarCelular,
   normalizarEmail,
   validarAdjunto,
   validarArchivoMaterial,
   validarContenidoJpeg,
+  validarDatosPersonales,
+  validarMatricula,
 } from "@/lib/validacion";
 
 const MEGABYTE = 1024 * 1024;
@@ -97,5 +101,61 @@ describe("fotos JPEG de material y tareas", () => {
     const jpeg = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])]);
     await expect(validarContenidoJpeg(jpeg)).resolves.toBeUndefined();
     await expect(validarContenidoJpeg(new Blob(["texto renombrado"]))).rejects.toThrow("JPEG válido");
+  });
+});
+
+describe("datos de matrícula", () => {
+  const ficha = {
+    nombreApoderado: "  Marta   Vega ",
+    rutApoderado: "123456785",
+    celularApoderado: "+56 (9) 1234-5678",
+    instrumento: "Beca de la escuela",
+  };
+
+  it("normaliza celulares chilenos y rechaza lo que no es un móvil", () => {
+    expect(normalizarCelular("912345678")).toBe("+56 9 1234 5678");
+    expect(normalizarCelular("56 9 1234 5678")).toBe("+56 9 1234 5678");
+    expect(normalizarCelular("2 2123 4567")).toBeNull();
+    expect(normalizarCelular("12345")).toBeNull();
+  });
+
+  it("reconoce propio y becado, y no adivina respuestas ambiguas", () => {
+    expect(interpretarInstrumento("Propio")).toBe("propio");
+    expect(interpretarInstrumento("BECADO")).toBe("becado");
+    expect(interpretarInstrumento("Préstamo de la escuela")).toBe("becado");
+    expect(interpretarInstrumento("Violín")).toBeNull();
+    expect(interpretarInstrumento("propio, pero pidió beca")).toBeNull();
+  });
+
+  it("un alumno necesita la ficha completa; el colegio y la dirección son opcionales", () => {
+    const base = { fechaNacimiento: "2012-04-18", emailApoderado: "apo@ejemplo.cl" };
+    expect(validarDatosPersonales("alumno", base).ok).toBe(false);
+    const resultado = validarDatosPersonales("alumno", { ...base, matricula: ficha });
+    expect(resultado).toEqual({
+      ok: true,
+      datos: {
+        fechaNacimiento: "2012-04-18",
+        emailApoderado: "apo@ejemplo.cl",
+        matricula: {
+          nombreApoderado: "Marta Vega",
+          rutApoderado: "12.345.678-5",
+          celularApoderado: "+56 9 1234 5678",
+          instrumento: "becado",
+        },
+      },
+    });
+  });
+
+  it("un docente no lleva ficha de matrícula", () => {
+    const resultado = validarDatosPersonales("profesor", {
+      fechaNacimiento: "1990-01-01",
+      email: "docente@ejemplo.cl",
+      matricula: ficha,
+    });
+    expect(resultado.ok ? resultado.datos.matricula : "error").toBeUndefined();
+  });
+
+  it("no falla si el servidor recibe valores que no son texto", () => {
+    expect(validarMatricula({ nombreApoderado: 5 as unknown as string }).ok).toBe(false);
   });
 });

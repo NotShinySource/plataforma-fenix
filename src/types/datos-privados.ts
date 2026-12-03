@@ -18,6 +18,28 @@ export interface DatosPrivados {
    * corrimientos por zona horaria al cifrarla y descifrarla.
    */
   fechaNacimiento: string;
+  /** Solo alumnos: datos de la ficha de matrícula. Las cuentas antiguas pueden no tenerlos. */
+  matricula?: DatosMatricula;
+}
+
+/** Si el alumno usa un instrumento propio o uno que le presta la escuela. */
+export type InstrumentoAlumno = "propio" | "becado";
+
+/**
+ * Datos de la ficha de matrícula de un alumno. Los del apoderado y el
+ * instrumento son obligatorios: sirven para contactar a la familia y para
+ * saber cuántos instrumentos hay que conseguir. El resto es opcional.
+ */
+export interface DatosMatricula {
+  nombreApoderado: string;
+  /** Formato 12.345.678-9. */
+  rutApoderado: string;
+  /** Formato +56 9 1234 5678. */
+  celularApoderado: string;
+  instrumento: InstrumentoAlumno;
+  celular?: string;
+  colegio?: string;
+  direccion?: string;
 }
 
 /**
@@ -41,6 +63,8 @@ export interface DatosPrivadosCifrados {
   emailCifrado?: string;
   emailApoderadoCifrado?: string;
   fechaNacimientoCifrada: string;
+  /** `DatosMatricula` en JSON, cifrado como un solo valor. */
+  matriculaCifrada?: string;
   /** Se escribe con FieldValue.serverTimestamp(), nunca con Date del cliente. */
   fechaActualizacion: Date;
 }

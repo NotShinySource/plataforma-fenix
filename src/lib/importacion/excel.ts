@@ -15,6 +15,13 @@ export const COLUMNAS_PLANTILLA = [
   "Correo del apoderado",
   "Correo del alumno",
   "Elenco",
+  "Nombre del apoderado",
+  "RUT del apoderado",
+  "Celular del apoderado",
+  "Instrumento",
+  "Celular del alumno",
+  "Colegio",
+  "Dirección",
 ] as const;
 
 export async function leerArchivoExcel(
@@ -65,6 +72,13 @@ export async function generarPlantilla(nombresElencos: string[]): Promise<Blob> 
     "apoderado@ejemplo.cl",
     "",
     nombresElencos[0] ?? "",
+    "Marta Vega Soto",
+    "11.111.111-1",
+    "+56 9 1234 5678",
+    "Propio",
+    "",
+    "",
+    "",
   ]);
   hoja.getColumn(4).numFmt = "dd-mm-yyyy";
 
@@ -73,8 +87,10 @@ export async function generarPlantilla(nombresElencos: string[]): Promise<Blob> 
   [
     "Cómo llenar la hoja Alumnos",
     "• Una fila por alumno. La fila 2 es un ejemplo con datos inventados: bórrala antes de importar.",
-    "• Obligatorios: nombres, apellidos, RUT, fecha de nacimiento y correo del apoderado.",
-    "• El correo del alumno es opcional.",
+    "• Obligatorios: nombres, apellidos, RUT, fecha de nacimiento, correo del apoderado, nombre del apoderado, RUT del apoderado, celular del apoderado e instrumento.",
+    '• Instrumento: escribe "Propio" o "Becado" (si la escuela se lo presta).',
+    "• Los celulares deben ser móviles chilenos, por ejemplo +56 9 1234 5678 o 912345678.",
+    "• Son opcionales: el correo del alumno, el celular del alumno, el colegio y la dirección.",
     "• La fecha puede escribirse como 25-01-2013 o 25/01/2013.",
     '• Elenco es opcional. Para varios elencos, sepáralos con ";". Los nombres válidos están en la hoja Elencos.',
     "• Si un RUT ya tiene cuenta, no se duplica: solo se agrega a los elencos indicados.",
