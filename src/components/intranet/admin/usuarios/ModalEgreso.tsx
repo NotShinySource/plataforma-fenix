@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { GraduationCap, RotateCcw } from "lucide-react";
+import { EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
+import { GraduationCap, RotateCcw, ShieldOff } from "lucide-react";
 import { auth } from "@/lib/firebase/client";
 import { MESES_CONSERVACION_EGRESADOS } from "@/lib/egreso";
 import { nombreCompleto } from "@/lib/usuarios";
@@ -9,7 +10,9 @@ import { Modal } from "@/components/ui/Modal";
 import {
   CLASE_BOTON_PRIMARIO,
   CLASE_BOTON_SECUNDARIO,
+  CLASE_CAMPO,
   CLASE_ERROR,
+  CLASE_ETIQUETA,
 } from "@/components/ui/estilos";
 import {
   egresarUsuarioAction,
@@ -26,12 +29,18 @@ interface ModalEgresoProps {
   onListo: () => void;
 }
 
-/** Confirmación para egresar (o dar de baja) una cuenta, o para reactivarla. */
+/**
+ * Confirmación para egresar (o dar de baja) una cuenta, o para reactivarla.
+ * Si la cuenta es de otro administrador (traspaso del cargo), pide además la
+ * contraseña de quien confirma, igual que eliminar un usuario.
+ */
 export function ModalEgreso({ usuario, accion, onCerrar, onListo }: ModalEgresoProps) {
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
 
   const egresar = accion === "egresar";
+  const esAdministrador = usuario.rol === "administrador";
   const titulo = egresar ? textoAccionEgreso(usuario.rol) : "Reactivar cuenta";
 
   async function handleConfirmar() {
@@ -40,8 +49,23 @@ export function ModalEgreso({ usuario, accion, onCerrar, onListo }: ModalEgresoP
 
     setTrabajando(true);
     setError(null);
+
+    if (esAdministrador) {
+      try {
+        if (!usuarioActual.email) throw new Error("Sin correo");
+        const credencial = EmailAuthProvider.credential(usuarioActual.email, password);
+        await reauthenticateWithCredential(usuarioActual, credencial);
+      } catch {
+        setError("Contraseña incorrecta.");
+        setTrabajando(false);
+        return;
+      }
+    }
+
     try {
-      const entrada = { uid: usuario.id, idTokenAdmin: await usuarioActual.getIdToken() };
+      // Tras reautenticar se pide un token nuevo, que lleva la hora de esa confirmación.
+      const idTokenAdmin = await usuarioActual.getIdToken(esAdministrador);
+      const entrada = { uid: usuario.id, idTokenAdmin };
       const resultado = egresar
         ? await egresarUsuarioAction(entrada)
         : await reactivarUsuarioAction(entrada);
@@ -61,12 +85,27 @@ export function ModalEgreso({ usuario, accion, onCerrar, onListo }: ModalEgresoP
     <Modal
       titulo={titulo}
       subtitulo={nombreCompleto(usuario)}
-      icono={egresar ? GraduationCap : RotateCcw}
+      icono={egresar ? (esAdministrador ? ShieldOff : GraduationCap) : RotateCcw}
       ancho="sm"
       bloqueado={trabajando}
       onCerrar={onCerrar}
     >
-      {egresar ? (
+      {esAdministrador ? (
+        <ul className="text-sm text-slate-600 font-medium leading-relaxed space-y-2 mb-5 list-disc pl-5">
+          {egresar ? (
+            <>
+              <li>Dejará de poder ingresar a la intranet y se cerrarán sus sesiones abiertas de inmediato.</li>
+              <li>Tu cuenta sigue activa, así que la escuela no queda sin administrador.</li>
+              <li>Su cuenta no se elimina: puedes devolverle el acceso más adelante.</li>
+            </>
+          ) : (
+            <>
+              <li>Podrá volver a ingresar con su misma contraseña, con permisos de administrador.</li>
+              <li>Regresará a los elencos en que hacía clases, si todavía existen.</li>
+            </>
+          )}
+        </ul>
+      ) : egresar ? (
         <ul className="text-sm text-slate-600 font-medium leading-relaxed space-y-2 mb-5 list-disc pl-5">
           <li>No podrá ingresar a la intranet y se cerrarán sus sesiones abiertas.</li>
           <li>Saldrá de sus elencos. Su historial de asistencia y clases se conserva.</li>
@@ -83,6 +122,23 @@ export function ModalEgreso({ usuario, accion, onCerrar, onListo }: ModalEgresoP
         </p>
       )}
 
+      {esAdministrador && (
+        <div className="mb-5">
+          <label htmlFor="passwordEgreso" className={CLASE_ETIQUETA}>
+            Confirma con tu contraseña
+          </label>
+          <input
+            id="passwordEgreso"
+            type="password"
+            value={password}
+            onChange={(evento) => setPassword(evento.target.value)}
+            autoComplete="current-password"
+            disabled={trabajando}
+            className={CLASE_CAMPO}
+          />
+        </div>
+      )}
+
       {error && (
         <p role="alert" className={`${CLASE_ERROR} mb-4`}>
           {error}
@@ -93,7 +149,12 @@ export function ModalEgreso({ usuario, accion, onCerrar, onListo }: ModalEgresoP
         <button type="button" onClick={onCerrar} disabled={trabajando} className={CLASE_BOTON_SECUNDARIO}>
           Cancelar
         </button>
-        <button type="button" onClick={handleConfirmar} disabled={trabajando} className={CLASE_BOTON_PRIMARIO}>
+        <button
+          type="button"
+          onClick={handleConfirmar}
+          disabled={trabajando || (esAdministrador && !password)}
+          className={CLASE_BOTON_PRIMARIO}
+        >
           {trabajando ? "Guardando..." : egresar ? textoAccionEgreso(usuario.rol) : "Reactivar"}
         </button>
       </div>

@@ -27,3 +27,9 @@ export function coincideNombre(usuario: ConNombre, termino: string): boolean {
 export function compararPorApellido(a: ConNombre, b: ConNombre): number {
   return `${a.apellidos} ${a.nombres}`.localeCompare(`${b.apellidos} ${b.nombres}`, "es");
 }
+
+/**
+ * Máximo de cuentas de administrador activas a la vez: permite que la
+ * Dirección tenga respaldo y traspase el cargo sin quedar sin administrador.
+ */
+export const MAXIMO_ADMINISTRADORES = 3;

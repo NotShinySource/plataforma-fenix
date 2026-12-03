@@ -114,7 +114,11 @@ export default function AdminUsuariosPage() {
   const egresadosVencidos = useMemo(
     () =>
       usuarios
-        .filter((u) => u.activo === false && u.fechaEgreso && egresoVencido(u.fechaEgreso, ahora))
+        // El servidor nunca elimina en bloque a un administrador sin acceso.
+        .filter(
+          (u) =>
+            u.activo === false && u.rol !== "administrador" && u.fechaEgreso && egresoVencido(u.fechaEgreso, ahora)
+        )
         .sort(compararPorApellido),
     [usuarios, ahora]
   );

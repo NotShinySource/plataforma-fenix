@@ -34,7 +34,7 @@ function esErrorConCodigo(error: unknown, codigo: string): boolean {
  * pasa elencos, que estén activos.
  */
 export async function crearCuentaPendiente(entrada: {
-  rol: "alumno" | "profesor";
+  rol: "alumno" | "profesor" | "administrador";
   nombres: string;
   apellidos: string;
   /** RUT ya validado y con formato 12.345.678-9. */

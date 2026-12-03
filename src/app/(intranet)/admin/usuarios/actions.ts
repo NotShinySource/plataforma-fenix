@@ -6,7 +6,7 @@ import { timestampADate } from "@/lib/firebase/converters";
 import { crearCuentaPendiente } from "@/lib/auth/crear-cuenta";
 import { generarEnlaceEstablecerContrasena } from "@/lib/auth/enlace-acceso";
 import { rutEsValido } from "@/lib/auth/rut";
-import { verificarAdmin } from "@/lib/auth/verificar-admin";
+import { verificarAdmin, verificarAdminReciente } from "@/lib/auth/verificar-admin";
 import { egresoVencido } from "@/lib/egreso";
 import { formatearRutInput } from "@/lib/format";
 import { identificadorDesdeRut } from "@/lib/seguridad/cifrado";
@@ -17,9 +17,10 @@ import {
 } from "@/lib/seguridad/datos-privados";
 import { enmascararEmail, enmascararRut } from "@/lib/seguridad/enmascarar";
 import { validarDatosPersonales, validarNombres, type DatosPersonalesInput } from "@/lib/validacion";
+import { MAXIMO_ADMINISTRADORES } from "@/lib/usuarios";
 import type { DatosPrivados, RolUsuario, UsuarioAdmin } from "@/types";
 
-export type RolCreable = "alumno" | "profesor";
+export type RolCreable = "alumno" | "profesor" | "administrador";
 
 function esErrorConCodigo(error: unknown, codigo: string): boolean {
   return (
@@ -48,8 +49,11 @@ export interface ResultadoAccion {
 }
 
 /**
- * Crea un usuario alumno o profesor (nunca administrador: el primero se crea
- * vía script). La cuenta de Firebase Auth usa el identificador derivado del
+ * Crea un usuario alumno, profesor o administrador. Una cuenta de
+ * administrador (otra persona de la Dirección, o quien la reemplaza) exige
+ * que quien la crea haya confirmado su contraseña recién, y no se permiten
+ * más de MAXIMO_ADMINISTRADORES activas. El primer administrador se crea con
+ * el script seed:admin. La cuenta de Firebase Auth usa el identificador derivado del
  * RUT, sin nombre, con una contraseña aleatoria que nadie conoce: queda
  * "pendiente" hasta que el usuario cree la suya desde el enlace de
  * activación. RUT, correos y fecha de nacimiento se guardan cifrados en
@@ -68,8 +72,19 @@ export async function crearUsuarioAction(input: CrearUsuarioInput): Promise<Resu
 
   const errorNombres = validarNombres(nombres, apellidos);
   if (errorNombres) return { ok: false, error: errorNombres };
-  if (rol !== "alumno" && rol !== "profesor") {
+  if (rol !== "alumno" && rol !== "profesor" && rol !== "administrador") {
     return { ok: false, error: "Rol inválido." };
+  }
+  if (rol === "administrador") {
+    const reciente = await verificarAdminReciente(input.idTokenAdmin);
+    if (!reciente.ok) return { ok: false, error: reciente.error };
+    const activos = await contarAdministradoresActivos();
+    if (activos >= MAXIMO_ADMINISTRADORES) {
+      return {
+        ok: false,
+        error: `Ya hay ${MAXIMO_ADMINISTRADORES} cuentas de administrador activas. Quita el acceso a una antes de crear otra.`,
+      };
+    }
   }
   if (!rutEsValido(input.rut)) {
     return { ok: false, error: "El RUT ingresado no es válido (dígito verificador incorrecto)." };
@@ -80,6 +95,12 @@ export async function crearUsuarioAction(input: CrearUsuarioInput): Promise<Resu
   const rut = formatearRutInput(input.rut);
   const resultado = await crearCuentaPendiente({ rol, nombres, apellidos, rut, datos: validacion.datos });
   return resultado.ok ? { ok: true } : { ok: false, error: resultado.error };
+}
+
+/** Administradores con la cuenta activa (no egresados). */
+async function contarAdministradoresActivos(): Promise<number> {
+  const snap = await dbAdmin.collection("usuarios").where("rol", "==", "administrador").get();
+  return snap.docs.filter((doc) => doc.data().activo !== false).length;
 }
 
 export interface ListarUsuariosResultado extends ResultadoAccion {
@@ -268,7 +289,14 @@ export async function editarUsuarioAction(input: EditarUsuarioInput): Promise<Re
       };
     }
 
-    const { rut } = descifrarDatosPrivados(privadoDoc.data()!);
+    const actuales = descifrarDatosPrivados(privadoDoc.data()!);
+    const { rut } = actuales;
+
+    // El enlace para recuperar la contraseña llega a ese correo: si un
+    // administrador pudiera cambiar el de otro, podría quedarse con su cuenta.
+    if (rol === "administrador" && uid !== verificacion.uid && validacion.datos.email !== actuales.email) {
+      return { ok: false, error: "El correo de otro administrador solo puede cambiarlo esa persona." };
+    }
 
     const batch = dbAdmin.batch();
     batch.update(usuarioRef, { nombres, apellidos });
@@ -443,11 +471,13 @@ export interface EgresoInput {
 
 /**
  * Comprobaciones comunes a egresar y reactivar: quien llama es
- * administrador, no actúa sobre sí mismo, y el objetivo existe y no es
- * administrador (según su custom claim, la fuente de verdad del rol).
+ * administrador, no actúa sobre sí mismo y el objetivo existe. Si el objetivo
+ * es administrador (según su custom claim, la fuente de verdad del rol), se
+ * exige además una confirmación reciente de contraseña.
  */
 async function validarObjetivoEgreso(
-  input: EgresoInput
+  input: EgresoInput,
+  accion: "egresar" | "reactivar"
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!input.uid || !input.idTokenAdmin) return { ok: false, error: "Solicitud inválida." };
 
@@ -457,13 +487,22 @@ async function validarObjetivoEgreso(
     return { ok: false, error: "No puedes cambiar el estado de tu propia cuenta." };
   }
 
+  let esAdministrador: boolean;
   try {
     const usuarioAuth = await authAdmin.getUser(input.uid);
-    if (usuarioAuth.customClaims?.rol === "administrador") {
-      return { ok: false, error: "Esta acción no aplica a administradores." };
-    }
+    esAdministrador = usuarioAuth.customClaims?.rol === "administrador";
   } catch {
     return { ok: false, error: "El usuario ya no existe." };
+  }
+  // Quitar o devolver el acceso a otro administrador (traspaso del cargo)
+  // exige haber confirmado la contraseña recién. Quien lo hace sigue activo,
+  // así que la escuela nunca queda sin administrador.
+  if (esAdministrador) {
+    const reciente = await verificarAdminReciente(input.idTokenAdmin);
+    if (!reciente.ok) return { ok: false, error: reciente.error };
+    if (accion === "reactivar" && (await contarAdministradoresActivos()) >= MAXIMO_ADMINISTRADORES) {
+      return { ok: false, error: `Ya hay ${MAXIMO_ADMINISTRADORES} cuentas de administrador activas.` };
+    }
   }
   return { ok: true };
 }
@@ -475,7 +514,7 @@ async function validarObjetivoEgreso(
  * quedan inactivas y marcadas, para devolverla a sus elencos si se reactiva.
  */
 export async function egresarUsuarioAction(input: EgresoInput): Promise<ResultadoAccion> {
-  const validacion = await validarObjetivoEgreso(input);
+  const validacion = await validarObjetivoEgreso(input, "egresar");
   if (!validacion.ok) return validacion;
 
   const { uid } = input;
@@ -531,7 +570,7 @@ export async function egresarUsuarioAction(input: EgresoInput): Promise<Resultad
  * salió por el egreso, si esos elencos todavía existen.
  */
 export async function reactivarUsuarioAction(input: EgresoInput): Promise<ResultadoAccion> {
-  const validacion = await validarObjetivoEgreso(input);
+  const validacion = await validarObjetivoEgreso(input, "reactivar");
   if (!validacion.ok) return validacion;
 
   const { uid } = input;
