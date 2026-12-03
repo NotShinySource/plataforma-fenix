@@ -1,5 +1,5 @@
 import { cifrar, descifrar } from "@/lib/seguridad/cifrado";
-import type { DatosPrivados, DatosPrivadosCifrados } from "@/types";
+import type { DatosMatricula, DatosPrivados, DatosPrivadosCifrados } from "@/types";
 
 /** Lo que se escribe en `datos_privados/{uid}`, sin la fecha de actualización (la pone quien escribe). */
 export type DatosPrivadosParaGuardar = Omit<DatosPrivadosCifrados, "fechaActualizacion">;
@@ -18,6 +18,7 @@ export function cifrarDatosPrivados(datos: DatosPrivados): DatosPrivadosParaGuar
     ...(datos.email ? { emailCifrado: cifrar(datos.email) } : {}),
     ...(datos.emailApoderado ? { emailApoderadoCifrado: cifrar(datos.emailApoderado) } : {}),
     fechaNacimientoCifrada: cifrar(datos.fechaNacimiento),
+    ...(datos.matricula ? { matriculaCifrada: cifrar(JSON.stringify(datos.matricula)) } : {}),
   };
 }
 
@@ -34,5 +35,8 @@ export function descifrarDatosPrivados(documento: Partial<DatosPrivadosParaGuard
       ? { emailApoderado: descifrar(documento.emailApoderadoCifrado) }
       : {}),
     fechaNacimiento: descifrar(documento.fechaNacimientoCifrada),
+    ...(documento.matriculaCifrada
+      ? { matricula: JSON.parse(descifrar(documento.matriculaCifrada)) as DatosMatricula }
+      : {}),
   };
 }

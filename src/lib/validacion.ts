@@ -1,4 +1,6 @@
-import type { DatosPrivados, RolUsuario } from "@/types";
+import { rutEsValido } from "@/lib/auth/rut";
+import { formatearRutInput } from "@/lib/format";
+import type { DatosMatricula, DatosPrivados, InstrumentoAlumno, RolUsuario } from "@/types";
 
 /**
  * Validaciones de formulario compartidas entre el navegador (feedback
@@ -46,6 +48,109 @@ export interface DatosPersonalesInput {
   fechaNacimiento: string;
   email?: string;
   emailApoderado?: string;
+  /** Solo alumnos. Texto tal como se escribió; se normaliza al validar. */
+  matricula?: MatriculaInput;
+}
+
+export type MatriculaInput = Partial<Record<keyof DatosMatricula, string>>;
+
+export const LONGITUD_MAXIMA_NOMBRE_APODERADO = 200;
+export const LONGITUD_MAXIMA_COLEGIO = 150;
+export const LONGITUD_MAXIMA_DIRECCION = 200;
+
+export const ETIQUETA_INSTRUMENTO: Record<InstrumentoAlumno, string> = {
+  propio: "Propio",
+  becado: "Becado (lo presta la escuela)",
+};
+
+/**
+ * Celular chileno en formato +56 9 1234 5678. Acepta espacios, guiones,
+ * paréntesis y el prefijo 56 o +56. Devuelve null si no es un móvil válido.
+ */
+export function normalizarCelular(texto: string): string | null {
+  const digitos = texto.replace(/\D/g, "").replace(/^56(?=9\d{8}$)/, "");
+  if (!/^9\d{8}$/.test(digitos)) return null;
+  return `+56 9 ${digitos.slice(1, 5)} ${digitos.slice(5)}`;
+}
+
+/**
+ * Interpreta la respuesta sobre el instrumento ("Propio", "Becado", "Beca de
+ * la escuela"...). Devuelve null si no se reconoce, para que se elija a mano.
+ */
+export function interpretarInstrumento(texto: string): InstrumentoAlumno | null {
+  const valor = texto
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+  const becado = /beca/.test(valor) || /prest/.test(valor);
+  const propio = /propi/.test(valor);
+  if (becado === propio) return null;
+  return becado ? "becado" : "propio";
+}
+
+/** Problemas de los datos de matrícula, por campo. Vacío = válidos. */
+export function problemasMatricula(input: MatriculaInput): Partial<Record<keyof DatosMatricula, string>> {
+  const problemas: Partial<Record<keyof DatosMatricula, string>> = {};
+  const texto = (campo: keyof DatosMatricula) => String(input?.[campo] ?? "").replace(/\s+/g, " ").trim();
+
+  const nombre = texto("nombreApoderado");
+  if (!nombre) problemas.nombreApoderado = "Falta el nombre del apoderado.";
+  else if (nombre.length > LONGITUD_MAXIMA_NOMBRE_APODERADO) {
+    problemas.nombreApoderado = `El nombre del apoderado no puede superar los ${LONGITUD_MAXIMA_NOMBRE_APODERADO} caracteres.`;
+  }
+
+  const rut = texto("rutApoderado");
+  if (!rut) problemas.rutApoderado = "Falta el RUT del apoderado.";
+  else if (!rutEsValido(rut)) problemas.rutApoderado = "El RUT del apoderado no es válido.";
+
+  const celularApoderado = texto("celularApoderado");
+  if (!celularApoderado) problemas.celularApoderado = "Falta el celular del apoderado.";
+  else if (!normalizarCelular(celularApoderado)) {
+    problemas.celularApoderado = "El celular del apoderado debe ser un móvil chileno (+56 9 ...).";
+  }
+
+  const instrumento = texto("instrumento");
+  if (!instrumento) problemas.instrumento = "Falta indicar si el instrumento es propio o becado.";
+  else if (!interpretarInstrumento(instrumento)) {
+    problemas.instrumento = "Indica si el instrumento es propio o becado.";
+  }
+
+  const celular = texto("celular");
+  if (celular && !normalizarCelular(celular)) {
+    problemas.celular = "El celular del alumno debe ser un móvil chileno (+56 9 ...).";
+  }
+  if (texto("colegio").length > LONGITUD_MAXIMA_COLEGIO) {
+    problemas.colegio = `El colegio no puede superar los ${LONGITUD_MAXIMA_COLEGIO} caracteres.`;
+  }
+  if (texto("direccion").length > LONGITUD_MAXIMA_DIRECCION) {
+    problemas.direccion = `La dirección no puede superar los ${LONGITUD_MAXIMA_DIRECCION} caracteres.`;
+  }
+  return problemas;
+}
+
+/** Valida y normaliza los datos de matrícula. */
+export function validarMatricula(
+  input: MatriculaInput
+): { ok: true; datos: DatosMatricula } | { ok: false; error: string } {
+  const primerProblema = Object.values(problemasMatricula(input))[0];
+  if (primerProblema) return { ok: false, error: primerProblema };
+
+  const texto = (campo: keyof DatosMatricula) => String(input?.[campo] ?? "").replace(/\s+/g, " ").trim();
+  const celular = texto("celular");
+  const colegio = texto("colegio");
+  const direccion = texto("direccion");
+  return {
+    ok: true,
+    datos: {
+      nombreApoderado: texto("nombreApoderado"),
+      rutApoderado: formatearRutInput(texto("rutApoderado")),
+      celularApoderado: normalizarCelular(texto("celularApoderado"))!,
+      instrumento: interpretarInstrumento(texto("instrumento"))!,
+      ...(celular ? { celular: normalizarCelular(celular)! } : {}),
+      ...(colegio ? { colegio } : {}),
+      ...(direccion ? { direccion } : {}),
+    },
+  };
 }
 
 export type ResultadoValidacionDatos =
@@ -73,10 +178,14 @@ export function validarDatosPersonales(rol: RolUsuario, input: DatosPersonalesIn
     return { ok: false, error: "El correo del apoderado no es válido." };
   }
 
+  let matricula: DatosMatricula | undefined;
   if (rol === "alumno") {
     if (!emailApoderado) {
       return { ok: false, error: "El correo del apoderado es obligatorio para alumnos." };
     }
+    const validacion = validarMatricula(input.matricula ?? {});
+    if (!validacion.ok) return validacion;
+    matricula = validacion.datos;
   } else {
     if (!email) {
       return { ok: false, error: "El correo es obligatorio para profesores y administradores." };
@@ -92,6 +201,7 @@ export function validarDatosPersonales(rol: RolUsuario, input: DatosPersonalesIn
       fechaNacimiento,
       ...(email ? { email } : {}),
       ...(emailApoderado ? { emailApoderado } : {}),
+      ...(matricula ? { matricula } : {}),
     },
   };
 }

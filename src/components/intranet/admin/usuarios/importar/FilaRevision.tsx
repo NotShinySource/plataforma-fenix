@@ -2,6 +2,8 @@
 
 import { AlertTriangle, CheckCircle2, Loader2, X, XCircle } from "lucide-react";
 import { normalizarRut, type AlumnoImportacion, type CampoConProblema } from "@/lib/importacion/matricula";
+import { ETIQUETA_INSTRUMENTO, normalizarCelular } from "@/lib/validacion";
+import type { DatosMatricula, InstrumentoAlumno } from "@/types";
 import type { ResultadoAlumnoImportado } from "@/app/(intranet)/admin/usuarios/importar/actions";
 
 export interface AlumnoEnRevision extends AlumnoImportacion {
@@ -47,6 +49,36 @@ export function FilaRevision({
   const tieneProblemas = Object.keys(problemas).length > 0 || rutRepetido;
   const nombreElenco = (id: string) => elencos.find((elenco) => elenco.id === id)?.nombre ?? id;
   const disponibles = elencos.filter((elenco) => !alumno.elencoIds.includes(elenco.id));
+
+  function cambiarMatricula(campo: keyof DatosMatricula, valor: string) {
+    onCambio({ matricula: { ...alumno.matricula, [campo]: valor } });
+  }
+
+  /** Al salir del campo, deja el RUT y los celulares en su formato final si son válidos. */
+  function normalizarAlSalir(campo: keyof DatosMatricula, valor: string) {
+    if (campo === "rutApoderado") cambiarMatricula(campo, normalizarRut(valor));
+    else if (campo === "celularApoderado" || campo === "celular") {
+      cambiarMatricula(campo, normalizarCelular(valor) ?? valor);
+    }
+  }
+
+  function campoMatricula(campo: keyof DatosMatricula, etiqueta: string) {
+    return (
+      <div key={campo}>
+        <input
+          type={campo.startsWith("celular") ? "tel" : "text"}
+          value={alumno.matricula[campo] ?? ""}
+          disabled={deshabilitado}
+          onChange={(evento) => cambiarMatricula(campo, evento.target.value)}
+          onBlur={(evento) => normalizarAlSalir(campo, evento.target.value)}
+          aria-label={etiqueta}
+          placeholder={etiqueta}
+          className={claseCampo(problemas[campo])}
+        />
+        <Problema texto={problemas[campo]} />
+      </div>
+    );
+  }
 
   return (
     <tr className={`align-top ${!alumno.incluir ? "opacity-50" : ""} ${importado ? "bg-emerald-50/40" : ""}`}>
@@ -204,6 +236,35 @@ export function FilaRevision({
             ))}
           </select>
         )}
+      </td>
+      <td className="px-2 py-3 min-w-[230px] space-y-1.5">
+        {(
+          [
+            ["nombreApoderado", "Nombre del apoderado", false],
+            ["rutApoderado", "RUT del apoderado", false],
+            ["celularApoderado", "Celular del apoderado", false],
+          ] as const
+        ).map(([campo, etiqueta]) => campoMatricula(campo, etiqueta))}
+        <select
+          value={alumno.matricula.instrumento === "propio" || alumno.matricula.instrumento === "becado" ? alumno.matricula.instrumento : ""}
+          disabled={deshabilitado}
+          onChange={(evento) => cambiarMatricula("instrumento", evento.target.value)}
+          aria-label="Instrumento"
+          className={claseCampo(problemas.instrumento)}
+        >
+          <option value="">
+            {alumno.matricula.instrumento ? `Instrumento: "${alumno.matricula.instrumento}"` : "Instrumento…"}
+          </option>
+          {(Object.keys(ETIQUETA_INSTRUMENTO) as InstrumentoAlumno[]).map((opcion) => (
+            <option key={opcion} value={opcion}>
+              {ETIQUETA_INSTRUMENTO[opcion]}
+            </option>
+          ))}
+        </select>
+        <Problema texto={problemas.instrumento} />
+        {campoMatricula("celular", "Celular del alumno (opcional)")}
+        {campoMatricula("colegio", "Colegio (opcional)")}
+        {campoMatricula("direccion", "Dirección (opcional)")}
       </td>
     </tr>
   );

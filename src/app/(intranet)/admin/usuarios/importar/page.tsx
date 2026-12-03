@@ -26,8 +26,8 @@ interface ElencoOpcion {
 }
 
 function paraImportar(alumno: AlumnoEnRevision): AlumnoParaImportar {
-  const { clave, nombres, apellidos, rut, fechaNacimiento, emailApoderado, email, elencoIds } = alumno;
-  return { clave, nombres, apellidos, rut, fechaNacimiento, emailApoderado, email, elencoIds };
+  const { clave, nombres, apellidos, rut, fechaNacimiento, emailApoderado, email, matricula, elencoIds } = alumno;
+  return { clave, nombres, apellidos, rut, fechaNacimiento, emailApoderado, email, matricula, elencoIds };
 }
 
 /**
@@ -351,6 +351,7 @@ export default function ImportarAlumnosPage() {
                   <th className="px-2 py-3">Nacimiento</th>
                   <th className="px-2 py-3">Correo apoderado</th>
                   <th className="px-2 py-3">Correo alumno</th>
+                  <th className="px-2 py-3">Matrícula</th>
                   <th className="px-2 py-3">Elencos</th>
                 </tr>
               </thead>

@@ -14,7 +14,9 @@ import {
   CLASE_ETIQUETA,
 } from "@/components/ui/estilos";
 import { crearUsuarioAction, type RolCreable } from "@/app/(intranet)/admin/usuarios/actions";
+import type { MatriculaInput } from "@/lib/validacion";
 import { CamposContacto } from "./CamposContacto";
+import { CamposMatricula } from "./CamposMatricula";
 import { ETIQUETA_ROL } from "./etiquetas";
 
 export interface BorradorUsuario {
@@ -25,6 +27,7 @@ export interface BorradorUsuario {
   fechaNacimiento: string;
   email: string;
   emailApoderado: string;
+  matricula: MatriculaInput;
 }
 
 export const BORRADOR_VACIO: BorradorUsuario = {
@@ -35,6 +38,7 @@ export const BORRADOR_VACIO: BorradorUsuario = {
   fechaNacimiento: "",
   email: "",
   emailApoderado: "",
+  matricula: {},
 };
 
 interface ModalCrearUsuarioProps {
@@ -73,6 +77,7 @@ export function ModalCrearUsuario({ borrador, onBorrador, onCerrar, onCreado }: 
       const resultado = await crearUsuarioAction({
         ...borrador,
         emailApoderado: borrador.rol === "alumno" ? borrador.emailApoderado : "",
+        matricula: borrador.rol === "alumno" ? borrador.matricula : undefined,
         idTokenAdmin,
       });
 
@@ -189,6 +194,14 @@ export function ModalCrearUsuario({ borrador, onBorrador, onCerrar, onCreado }: 
           onEmail={(valor) => cambiar("email", valor)}
           onEmailApoderado={(valor) => cambiar("emailApoderado", valor)}
         />
+
+        {borrador.rol === "alumno" && (
+          <CamposMatricula
+            prefijoId="crear"
+            valores={borrador.matricula}
+            onCambio={(valores) => cambiar("matricula", valores)}
+          />
+        )}
 
         <p className="text-xs text-slate-600 font-medium leading-relaxed bg-slate-50 border border-slate-100 rounded-xl px-4 py-3">
           No se define una contraseña aquí: el usuario la crea con el enlace que recibe en el
