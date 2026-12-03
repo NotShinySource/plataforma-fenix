@@ -12,9 +12,11 @@ interface AvisoCardProps {
   nombreElenco: string;
   alumnoId: string;
   leidoInicial: boolean;
+  /** Se llama una vez que la lectura quedó registrada (actualiza el contador del menú). */
+  onLeido?: (avisoId: string) => void;
 }
 
-export function AvisoCard({ aviso, nombreElenco, alumnoId, leidoInicial }: AvisoCardProps) {
+export function AvisoCard({ aviso, nombreElenco, alumnoId, leidoInicial, onLeido }: AvisoCardProps) {
   const [abierto, setAbierto] = useState(false);
   const [leido, setLeido] = useState(leidoInicial);
   const [marcando, setMarcando] = useState(false);
@@ -28,6 +30,7 @@ export function AvisoCard({ aviso, nombreElenco, alumnoId, leidoInicial }: Aviso
       try {
         await marcarAvisoComoLeido(aviso.id, alumnoId);
         setLeido(true);
+        onLeido?.(aviso.id);
       } finally {
         setMarcando(false);
       }
