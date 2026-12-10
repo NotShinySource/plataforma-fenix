@@ -13,7 +13,7 @@ import {
 } from "@/lib/importacion/matricula";
 import { identificadorDesdeRut } from "@/lib/seguridad/cifrado";
 import { rutEsValido } from "@/lib/auth/rut";
-import { validarDatosPersonales } from "@/lib/validacion";
+import { datosPersonalesBienFormados, esTexto, validarDatosPersonales } from "@/lib/validacion";
 import type { MiembroElenco } from "@/types";
 
 export type EstadoImportacion = "creado" | "existente" | "error";
@@ -75,6 +75,16 @@ async function enParalelo<T, R>(elementos: T[], limite: number, tarea: (elemento
   }
   await Promise.all(Array.from({ length: Math.min(limite, elementos.length) }, trabajador));
   return resultados;
+}
+
+/** La fila trae cada campo con el tipo esperado (la acción es un endpoint público). */
+function alumnoBienFormado(alumno: unknown): alumno is AlumnoParaImportar {
+  if (!datosPersonalesBienFormados(alumno)) return false;
+  const fila = alumno as Record<string, unknown>;
+  return (
+    [fila.clave, fila.nombres, fila.apellidos, fila.rut, fila.emailApoderado, fila.email].every(esTexto) &&
+    (fila.elencoIds === undefined || (Array.isArray(fila.elencoIds) && fila.elencoIds.every(esTexto)))
+  );
 }
 
 /**
@@ -157,6 +167,10 @@ export async function importarAlumnosAction(input: {
 
   const rutsVistos = new Set<string>();
   const resultados = await enParalelo(input.alumnos, PARALELISMO, async (alumno) => {
+    if (!alumnoBienFormado(alumno)) {
+      const clave = typeof (alumno as { clave?: unknown })?.clave === "string" ? (alumno as { clave: string }).clave : "";
+      return { clave, estado: "error", mensaje: "La fila tiene datos inválidos." } as const;
+    }
     const rut = rutEsValido(String(alumno.rut ?? "")) ? formatearRutInput(alumno.rut) : null;
     if (rut) {
       if (rutsVistos.has(rut)) {

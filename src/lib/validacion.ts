@@ -8,6 +8,34 @@ import type { DatosMatricula, DatosPrivados, InstrumentoAlumno, RolUsuario } fro
  * endpoint público y se revalida siempre ahí).
  */
 
+/**
+ * Comprobaciones de forma para la entrada de los Server Actions. TypeScript
+ * no protege en tiempo de ejecución: cualquiera puede invocar la acción con
+ * un objeto, un número o null donde se espera un texto. Se revisa antes de
+ * usar el valor, para responder "Solicitud inválida." en vez de fallar.
+ */
+export function esTexto(valor: unknown): valor is string {
+  return typeof valor === "string";
+}
+
+export function esTextoOpcional(valor: unknown): valor is string | undefined {
+  return valor === undefined || typeof valor === "string";
+}
+
+export function esObjeto(valor: unknown): valor is Record<string, unknown> {
+  return typeof valor === "object" && valor !== null && !Array.isArray(valor);
+}
+
+/** Fecha de nacimiento, correos y ficha de matrícula con los tipos esperados. */
+export function datosPersonalesBienFormados(input: unknown): boolean {
+  if (!esObjeto(input)) return false;
+  if (!esTexto(input.fechaNacimiento) || !esTextoOpcional(input.email) || !esTextoOpcional(input.emailApoderado)) {
+    return false;
+  }
+  if (input.matricula === undefined) return true;
+  return esObjeto(input.matricula) && Object.values(input.matricula).every(esTextoOpcional);
+}
+
 const LONGITUD_MAXIMA_EMAIL = 254;
 export const LONGITUD_MINIMA_PASSWORD = 8;
 export const LONGITUD_MAXIMA_NOMBRE = 100;

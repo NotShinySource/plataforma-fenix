@@ -16,7 +16,13 @@ import {
   type DatosPrivadosParaGuardar,
 } from "@/lib/seguridad/datos-privados";
 import { enmascararEmail, enmascararRut } from "@/lib/seguridad/enmascarar";
-import { validarDatosPersonales, validarNombres, type DatosPersonalesInput } from "@/lib/validacion";
+import {
+  datosPersonalesBienFormados,
+  esTexto,
+  validarDatosPersonales,
+  validarNombres,
+  type DatosPersonalesInput,
+} from "@/lib/validacion";
 import { MAXIMO_ADMINISTRADORES } from "@/lib/usuarios";
 import type { DatosPrivados, RolUsuario, UsuarioAdmin } from "@/types";
 
@@ -64,6 +70,9 @@ export async function crearUsuarioAction(input: CrearUsuarioInput): Promise<Resu
   const verificacion = await verificarAdmin(input.idTokenAdmin);
   if (!verificacion.ok) {
     return { ok: false, error: verificacion.error };
+  }
+  if (!esTexto(input.nombres) || !esTexto(input.apellidos) || !esTexto(input.rut) || !datosPersonalesBienFormados(input)) {
+    return { ok: false, error: "Solicitud inválida." };
   }
 
   const nombres = input.nombres.trim();
@@ -254,6 +263,9 @@ export async function editarUsuarioAction(input: EditarUsuarioInput): Promise<Re
   const verificacion = await verificarAdmin(input.idTokenAdmin);
   if (!verificacion.ok) {
     return { ok: false, error: verificacion.error };
+  }
+  if (!esTexto(input.uid) || !esTexto(input.nombres) || !esTexto(input.apellidos) || !datosPersonalesBienFormados(input)) {
+    return { ok: false, error: "Solicitud inválida." };
   }
 
   const nombres = input.nombres.trim();

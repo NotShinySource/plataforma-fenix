@@ -3,6 +3,7 @@
 import { FieldValue, type WithFieldValue, type WriteBatch } from "firebase-admin/firestore";
 import { dbAdmin } from "@/lib/firebase/admin";
 import { verificarAdmin } from "@/lib/auth/verificar-admin";
+import { esTexto } from "@/lib/validacion";
 import {
   claveComparacion,
   claveGrupoEscuela,
@@ -551,7 +552,7 @@ export async function quitarMiembroAction(
 ): Promise<QuitarMiembroResultado> {
   const { elencoId, usuarioId, idTokenAdmin } = input;
 
-  if (!elencoId || !usuarioId) {
+  if (!esTexto(elencoId) || !esTexto(usuarioId) || !elencoId || !usuarioId) {
     return { ok: false, error: "Solicitud inválida." };
   }
 
@@ -606,7 +607,7 @@ export async function eliminarElencoAction(
 ): Promise<EliminarElencoResultado> {
   const { elencoId, idTokenAdmin } = input;
 
-  if (!elencoId) {
+  if (!esTexto(elencoId) || !elencoId) {
     return { ok: false, error: "Solicitud inválida." };
   }
 
