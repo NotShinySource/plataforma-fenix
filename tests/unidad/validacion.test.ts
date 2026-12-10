@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  datosPersonalesBienFormados,
   esEmailValido,
   esFechaNacimientoValida,
   interpretarInstrumento,
@@ -157,5 +158,25 @@ describe("datos de matrícula", () => {
 
   it("no falla si el servidor recibe valores que no son texto", () => {
     expect(validarMatricula({ nombreApoderado: 5 as unknown as string }).ok).toBe(false);
+  });
+});
+
+describe("datosPersonalesBienFormados (entrada de los Server Actions)", () => {
+  const valido = { fechaNacimiento: "2012-03-15", email: "", emailApoderado: "a@ejemplo.cl" };
+
+  it("acepta la forma que envían los formularios", () => {
+    expect(datosPersonalesBienFormados(valido)).toBe(true);
+    expect(datosPersonalesBienFormados({ fechaNacimiento: "1980-01-01" })).toBe(true);
+    expect(datosPersonalesBienFormados({ ...valido, matricula: { nombreApoderado: "Marta", celular: undefined } })).toBe(true);
+  });
+
+  it("rechaza valores que no son texto donde se espera texto", () => {
+    expect(datosPersonalesBienFormados(null)).toBe(false);
+    expect(datosPersonalesBienFormados([valido])).toBe(false);
+    expect(datosPersonalesBienFormados({ ...valido, fechaNacimiento: 20120315 })).toBe(false);
+    expect(datosPersonalesBienFormados({ ...valido, email: { $ne: null } })).toBe(false);
+    expect(datosPersonalesBienFormados({ ...valido, emailApoderado: null })).toBe(false);
+    expect(datosPersonalesBienFormados({ ...valido, matricula: "ficha" })).toBe(false);
+    expect(datosPersonalesBienFormados({ ...valido, matricula: { nombreApoderado: ["Marta"] } })).toBe(false);
   });
 });

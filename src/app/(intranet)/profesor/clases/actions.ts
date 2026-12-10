@@ -5,6 +5,7 @@ import { dbAdmin } from "@/lib/firebase/admin";
 import { esProfesorDelElenco, verificarUsuario } from "@/lib/auth/verificar-usuario";
 import { fechasProgramadas, hoyEnChile, idSesion } from "@/lib/clases/calendario";
 import { limitesDeGrupo } from "@/lib/elencos";
+import { esObjeto, esTexto, esTextoOpcional } from "@/lib/validacion";
 import type {
   Asistencia,
   Clase,
@@ -157,9 +158,25 @@ export type GuardarClaseResultado =
   | { ok: true; estado: SesionClase["estado"] }
   | { ok: false; error: string; requiereMotivo?: boolean };
 
+/** La solicitud trae cada campo con el tipo esperado (la acción es un endpoint público). */
+function guardarClaseBienFormado(input: GuardarClaseInput): boolean {
+  return (
+    esTexto(input.sesionId) &&
+    input.sesionId !== "" &&
+    esTexto(input.resumen) &&
+    esTextoOpcional(input.motivo) &&
+    typeof input.finalizar === "boolean" &&
+    Array.isArray(input.registros) &&
+    input.registros.every(
+      (r) => esObjeto(r) && esTexto(r.alumnoId) && esTexto(r.observaciones) && (r.estado === null || esTexto(r.estado))
+    )
+  );
+}
+
 export async function guardarClaseAction(input: GuardarClaseInput): Promise<GuardarClaseResultado> {
   const verificacion = await verificarProfesor(input.idToken);
   if (!verificacion.ok) return { ok: false, error: verificacion.error };
+  if (!guardarClaseBienFormado(input)) return { ok: false, error: "Solicitud inválida." };
 
   const resumen = input.resumen.trim();
   const motivo = input.motivo?.trim() ?? "";
