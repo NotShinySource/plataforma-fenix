@@ -9,7 +9,7 @@ const URL_MAPA_SEDE =
 
 export function Footer() {
   return (
-    <footer className="bg-slate-900 text-white pt-20 pb-12 relative overflow-hidden">
+    <footer className="tema-fijo bg-slate-900 text-white pt-20 pb-12 relative overflow-hidden">
       <div className="absolute bottom-0 right-0 w-96 h-96 bg-primary/10 blur-[120px] rounded-full pointer-events-none" />
       <div className="absolute top-0 left-0 w-80 h-80 bg-terracotta/10 blur-[100px] rounded-full pointer-events-none" />
 

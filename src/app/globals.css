@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@import "./tema-oscuro.css";
+
+/* Prefijo "oscuro:" para lo que solo aplica con el modo oscuro activado. */
+@custom-variant oscuro (&:where([data-tema="oscuro"] *));
 
 :root {
   --background: #ffffff;
@@ -10,7 +14,10 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+}
 
+/* Sin "inline": así cada color queda en una variable que el modo oscuro puede redefinir. */
+@theme {
   /* Paleta institucional Calambanda */
   --color-primary: #1e3a8a;
   --color-primary-dark: #172554;
@@ -20,13 +27,6 @@
   --color-terracotta-light: #f97316;
   --color-surface: #f8fafc;
   --color-text-dark: #0f172a;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {

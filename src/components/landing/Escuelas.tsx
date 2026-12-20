@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
+import { Musico } from "./Musico";
 import {
   Drama,
   Drum,
@@ -135,15 +136,16 @@ function EncabezadoGrupo({ titulo, descripcion }: { titulo: string; descripcion?
 
 export function Escuelas() {
   return (
-    <section id="escuelas" className="pb-24 bg-white relative z-10 scroll-mt-10">
+    <section id="escuelas" className="pt-10 pb-24 relative z-10 scroll-mt-10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6 }}
-          className="text-center max-w-3xl mx-auto mb-16 space-y-4"
+          className="relative text-center max-w-3xl mx-auto mb-16 space-y-4"
         >
+          <Musico nombre="contrabajo" className="absolute -bottom-10 right-full mr-4 hidden h-72 xl:block" />
           <span className="text-terracotta font-extrabold tracking-widest uppercase text-xs">
             Nuestros Talleres
           </span>
@@ -168,6 +170,10 @@ export function Escuelas() {
                   acento="primary"
                 />
               ))}
+              {/* Ocupa el lugar que deja libre la segunda fila, con tres tarjetas por fila. */}
+              <div data-hueco className="relative hidden lg:block">
+                <Musico nombre="tambor" className="absolute inset-0 m-auto h-full" />
+              </div>
             </div>
           </div>
 

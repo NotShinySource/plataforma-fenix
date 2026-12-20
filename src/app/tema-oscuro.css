@@ -1,0 +1,104 @@
+/*
+ * Modo oscuro. Los componentes no cambian: usan las mismas clases de color y
+ * aquí se redefine lo que vale cada color cuando <html> lleva
+ * data-tema="oscuro". La escala de grises va invertida: los tonos bajos
+ * (50-300) son fondos y bordes; los altos (400-800), textos.
+ */
+:root[data-tema="oscuro"] {
+  color-scheme: dark;
+
+  --background: #0b1220;
+  --foreground: #e2e8f0;
+  --superficie: #141d30;
+
+  --color-surface: #0b1220;
+  --color-text-dark: #f1f5f9;
+  --color-primary: #8fb0ff;
+  --color-terracotta: #fb8f57;
+  --color-terracotta-dark: #fdb48e;
+
+  --color-slate-50: #0f1829;
+  --color-slate-100: #212e49;
+  --color-slate-200: #2d3c5b;
+  --color-slate-300: #475a7e;
+  --color-slate-400: #8b99b2;
+  --color-slate-500: #a1aec5;
+  --color-slate-600: #b6c1d5;
+  --color-slate-700: #ced7e5;
+  --color-slate-800: #e2e8f0;
+
+  --color-red-50: #2d161b;
+  --color-red-100: #4a2129;
+  --color-red-600: #fb8b8b;
+  --color-red-700: #fda9a9;
+
+  --color-amber-50: #2a2012;
+  --color-amber-100: #403014;
+  --color-amber-200: #5c451b;
+  --color-amber-600: #f6bd57;
+  --color-amber-700: #facd7c;
+  --color-amber-800: #fcd993;
+  --color-amber-900: #fde7b9;
+
+  --color-emerald-50: #0f2a23;
+  --color-emerald-100: #17402f;
+  --color-emerald-600: #52d3a3;
+  --color-emerald-700: #74e5bb;
+  --color-emerald-800: #93efcd;
+  --color-emerald-900: #b9f7e1;
+  --color-green-600: #5fdc8c;
+
+  --color-blue-50: #14233f;
+  --color-blue-600: #8fb0ff;
+  --color-indigo-50: #1c2143;
+  --color-indigo-100: #2b315e;
+  --color-indigo-600: #a9b6fd;
+  --color-indigo-700: #c3ccff;
+}
+
+/* El blanco es a la vez fondo de tarjetas y texto sobre botones: solo cambia como fondo. */
+[data-tema="oscuro"] :is(.bg-white, .focus\:bg-white:focus, .hover\:bg-white:hover) {
+  background-color: var(--superficie);
+}
+[data-tema="oscuro"] :is(.bg-white\/90, .bg-white\/80, .bg-white\/60, .bg-white\/50, .hover\:bg-white\/80:hover) {
+  background-color: color-mix(in srgb, var(--superficie) 88%, transparent);
+}
+
+/* Botones y fondos sólidos con texto blanco encima. */
+[data-tema="oscuro"] :is(.bg-primary, .hover\:bg-primary:hover) {
+  background-color: #2b4db4;
+}
+[data-tema="oscuro"] .hover\:bg-primary-dark:hover {
+  background-color: #3a61d3;
+}
+[data-tema="oscuro"] :is(.hover\:text-primary-dark:hover, .text-primary-dark, .group:hover .group-hover\:text-primary-dark) {
+  color: #b9ceff;
+}
+[data-tema="oscuro"] :is(.bg-terracotta, .hover\:bg-terracotta:hover) {
+  background-color: #c2410c;
+}
+[data-tema="oscuro"] .bg-red-600 {
+  background-color: #dc2626;
+}
+[data-tema="oscuro"] .hover\:bg-red-700:hover {
+  background-color: #b91c1c;
+}
+
+/* Sobre fondo oscuro las sombras de color parecen un resplandor: van en negro. */
+[data-tema="oscuro"] [class*="shadow-"] {
+  --tw-shadow-color: rgb(0 0 0 / 0.35);
+}
+
+/* Zonas que ya eran oscuras en el modo claro: conservan sus grises originales. */
+[data-tema="oscuro"] .tema-fijo {
+  --color-slate-300: #cad5e2;
+  --color-slate-400: #90a1b9;
+  --color-slate-500: #7d8ca5;
+}
+[data-tema="oscuro"] footer.tema-fijo {
+  background-color: #070c17;
+}
+
+[data-tema="oscuro"] .scroll-fino::-webkit-scrollbar-thumb {
+  background-color: rgb(143 176 255 / 0.35);
+}

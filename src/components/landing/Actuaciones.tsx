@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { sinOptimizar } from "@/lib/landing/imagen";
 import { motion } from "motion/react";
+import { Musico } from "./Musico";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ActuacionModal, type Actuacion } from "./ActuacionModal";
 
@@ -58,15 +59,17 @@ export function Actuaciones({ actuaciones }: { actuaciones: Actuacion[] }) {
   }
 
   return (
-    <section id="actuaciones" className="py-24 bg-slate-50/50 relative z-10 scroll-mt-10">
+    <section id="actuaciones" className="py-24 relative z-10 scroll-mt-10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6 }}
-          className="text-center max-w-3xl mx-auto mb-16 space-y-4"
+          className="relative text-center max-w-3xl mx-auto mb-16 space-y-4"
         >
+          <Musico nombre="saxo" className="absolute -bottom-10 right-full mr-4 hidden h-72 xl:block" />
+          <Musico nombre="trompeta" className="absolute -bottom-10 left-full ml-4 hidden h-80 xl:block" />
           <span className="text-primary font-extrabold tracking-widest uppercase text-xs">
             Galería de Impacto
           </span>
