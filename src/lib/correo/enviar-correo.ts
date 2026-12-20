@@ -1,5 +1,6 @@
 import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
+import { configuracionCorreo } from "@/lib/correo/configuracion";
 
 export interface Correo {
   para: string[];
@@ -13,7 +14,7 @@ type ModoCorreo = "smtp" | "consola";
 /**
  * "consola": no envía nada, imprime el correo en la terminal del servidor
  * (desarrollo con emulador, para no mandar correos reales mientras se prueba).
- * "smtp": envía por Gmail. Se puede forzar con CORREO_MODO; si no se define,
+ * "smtp": envía por Resend o Gmail (ver configuracion.ts). Se puede forzar con CORREO_MODO; si no se define,
  * usa "consola" solo cuando la app corre contra el emulador en desarrollo.
  */
 function modoCorreo(): ModoCorreo {
@@ -28,21 +29,12 @@ function modoCorreo(): ModoCorreo {
 
 let transportador: Transporter | null = null;
 
-/**
- * Gmail por SMTP con una "contraseña de aplicación" (requiere verificación en
- * dos pasos en la cuenta). Límite aproximado de Gmail: 500 destinatarios al día.
- */
 function obtenerTransportador(): Transporter {
   if (transportador) return transportador;
 
-  const usuario = process.env.CORREO_USUARIO;
-  const contrasena = process.env.CORREO_CONTRASENA_APLICACION;
-  if (!usuario || !contrasena) {
-    throw new Error("Faltan CORREO_USUARIO o CORREO_CONTRASENA_APLICACION para enviar correos.");
-  }
-
+  const { host, usuario, contrasena } = configuracionCorreo(process.env);
   transportador = nodemailer.createTransport({
-    host: "smtp.gmail.com",
+    host,
     port: 465,
     secure: true,
     auth: { user: usuario, pass: contrasena },
@@ -72,7 +64,7 @@ export async function enviarCorreo(correo: Correo): Promise<void> {
     return;
   }
 
-  const remitente = process.env.CORREO_USUARIO!;
+  const { remitente } = configuracionCorreo(process.env);
   await obtenerTransportador().sendMail({
     from: { name: "Plataforma Fénix · Calambanda", address: remitente },
     to: correo.para,
