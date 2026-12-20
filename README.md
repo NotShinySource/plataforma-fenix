@@ -71,6 +71,7 @@ bajo 3 s.
 | `FENIX_CLAVE_HMAC` | Clave (32 bytes en base64) para derivar el identificador de cada cuenta a partir del RUT |
 | `FENIX_CLAVE_CIFRADO` | Clave (32 bytes en base64) para cifrar los datos personales |
 | `CORREO_USUARIO`, `CORREO_CONTRASENA_APLICACION` | Cuenta SMTP para los enlaces de activación y recuperación |
+| `RESEND_API_KEY`, `CORREO_REMITENTE` | Opcional: envía con Resend desde el dominio propio. Sin ellas se usa la cuenta SMTP |
 | `CORREO_MODO` | Opcional: `smtp` o `consola` |
 | `APP_URL` | URL pública usada en los enlaces de los correos. Opcional en Vercel y en desarrollo; **obligatoria en App Hosting** |
 | `ADMIN_*` | Solo para `npm run seed:admin` |

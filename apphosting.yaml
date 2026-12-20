@@ -71,8 +71,6 @@ env:
     availability: [RUNTIME]
 
   # Dirección pública del sitio, para los enlaces que se envían por correo.
-  # Hoy es la que entrega App Hosting; se cambia cuando se conecte el dominio
-  # propio.
   - variable: APP_URL
-    value: https://fenix--fenix-database-61b8c.us-east4.hosted.app
+    value: https://escuelacalambanda.cl
     availability: [RUNTIME]
