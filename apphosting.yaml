@@ -65,10 +65,8 @@ env:
     availability: [RUNTIME]
 
   # Dirección pública del sitio, para los enlaces que se envían por correo.
-  # Se agrega cuando se conozca: primero la del backend
-  # (https://<backend>--fenix-database-61b8c.<region>.hosted.app) y después
-  # el dominio .cl. Mientras falte, el envío de enlaces falla con un error
-  # claro en vez de mandar enlaces a una dirección equivocada.
-  # - variable: APP_URL
-  #   value: https://www.ejemplo.cl
-  #   availability: [RUNTIME]
+  # Hoy es la que entrega App Hosting; se cambia cuando se conecte el dominio
+  # propio.
+  - variable: APP_URL
+    value: https://fenix--fenix-database-61b8c.us-east4.hosted.app
+    availability: [RUNTIME]
