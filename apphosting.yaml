@@ -46,6 +46,12 @@ env:
     value: "false"
     availability: [BUILD, RUNTIME]
 
+  # El servidor usa la cuenta de servicio del proyecto, también al compilar
+  # (la portada se genera con el contenido de Firestore).
+  - variable: USAR_CREDENCIAL_GOOGLE
+    value: "true"
+    availability: [BUILD, RUNTIME]
+
   # Claves propias de la plataforma. Deben ser exactamente las mismas que se
   # usan hoy en producción: con ellas están cifrados los datos personales y
   # derivados los identificadores de inicio de sesión.

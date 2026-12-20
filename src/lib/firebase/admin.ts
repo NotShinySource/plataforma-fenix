@@ -25,12 +25,17 @@ const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, "\n")
 const storageBucket = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET;
 
 /**
- * Dentro de Google Cloud (Firebase App Hosting corre sobre Cloud Run, que
- * define K_SERVICE) el servidor se autentica con la cuenta de servicio del
- * propio proyecto, sin guardar ninguna clave privada. Fuera de Google Cloud
- * (desarrollo con el proyecto real, o Vercel) se usa la clave de FIREBASE_ADMIN_*.
+ * Dentro de Google Cloud (Firebase App Hosting) el servidor se autentica con
+ * la cuenta de servicio del propio proyecto, sin guardar ninguna clave privada.
+ * Fuera de Google Cloud (desarrollo con el proyecto real, o Vercel) se usa la
+ * clave de FIREBASE_ADMIN_*.
+ *
+ * K_SERVICE la define Cloud Run, pero solo al ejecutar. Al compilar también
+ * hace falta la conexión, porque la portada se genera con el contenido de
+ * Firestore: para eso apphosting.yaml declara USAR_CREDENCIAL_GOOGLE.
  */
-const enGoogleCloud = Boolean(process.env.K_SERVICE);
+const enGoogleCloud =
+  Boolean(process.env.K_SERVICE) || process.env.USAR_CREDENCIAL_GOOGLE === "true";
 
 if (!projectId) {
   throw new Error(
