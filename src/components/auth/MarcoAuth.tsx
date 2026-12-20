@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, type LucideIcon } from "lucide-react";
+import { BotonTema } from "@/components/tema/BotonTema";
 
 interface MarcoAuthProps {
   icono: LucideIcon;
@@ -67,7 +68,8 @@ export function MarcoAuth({ icono: Icono, titulo, subtitulo, children }: MarcoAu
         </div>
       </aside>
 
-      <section className="flex flex-col min-h-screen">
+      <section className="relative flex flex-col min-h-screen">
+        <BotonTema className="absolute right-4 top-4 z-10" />
         <div className="lg:hidden bg-primary-dark px-6 py-5 flex justify-center">
           <Image
             src="/imagenes/inicio/CALAMABANDA.png"

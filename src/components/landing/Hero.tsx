@@ -14,12 +14,12 @@ export function Hero({ portada }: { portada: ContenidoLanding["portada"] }) {
   return (
     <section
       id="inicio"
-      className="pt-32 pb-20 md:py-40 bg-gradient-to-b from-blue-50/40 via-white to-white relative overflow-hidden"
+      className="pt-32 pb-20 md:py-40 bg-gradient-to-b from-blue-50/40 via-background to-background relative overflow-hidden"
     >
       <div className="absolute top-0 right-0 w-96 h-96 bg-primary-light/5 blur-[120px] rounded-full pointer-events-none" />
       <div className="absolute bottom-10 left-0 w-80 h-80 bg-terracotta/5 blur-[100px] rounded-full pointer-events-none" />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+      <div data-contenido className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-7 text-center lg:text-left space-y-6"
           >

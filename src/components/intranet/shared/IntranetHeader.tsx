@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { usePerfilPropio } from "@/hooks/usePerfilPropio";
+import { BotonTema } from "@/components/tema/BotonTema";
 import { Skeleton } from "@/components/ui/Skeleton";
 
 interface ItemNav {
@@ -86,13 +87,16 @@ export function IntranetHeader({ nav: navBase }: IntranetHeaderProps) {
             ))}
           </nav>
 
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-2 px-4 py-2.5 bg-slate-50 hover:bg-red-50 text-slate-600 hover:text-red-600 rounded-xl font-bold text-xs transition-all border border-slate-100 flex-shrink-0"
-          >
-            <LogOut className="w-4 h-4" />
-            <span className="hidden sm:inline">Cerrar Sesión</span>
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <BotonTema />
+            <button
+              onClick={handleLogout}
+              className="flex items-center gap-2 px-4 py-2.5 bg-slate-50 hover:bg-red-50 text-slate-600 hover:text-red-600 rounded-xl font-bold text-xs transition-all border border-slate-100 flex-shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">Cerrar Sesión</span>
+            </button>
+          </div>
         </div>
 
         <nav className="flex lg:hidden items-center gap-1 pb-3 -mt-1 overflow-x-auto">

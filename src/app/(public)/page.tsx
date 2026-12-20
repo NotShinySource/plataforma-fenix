@@ -3,6 +3,7 @@ import { Hero } from "@/components/landing/Hero";
 import { Organizacion } from "@/components/landing/Organizacion";
 import { Escuelas } from "@/components/landing/Escuelas";
 import { Actuaciones } from "@/components/landing/Actuaciones";
+import { FondoMusical } from "@/components/landing/FondoMusical";
 import { Footer } from "@/components/landing/Footer";
 import { leerLandingPublica } from "@/lib/landing/leer";
 import { formatearFechaSesion } from "@/lib/format";
@@ -18,7 +19,8 @@ export default async function LandingPage() {
   const { contenido, actuaciones } = await leerLandingPublica();
 
   return (
-    <div className="min-h-screen bg-white">
+    <div className="relative isolate min-h-screen bg-background">
+      <FondoMusical />
       <Navbar />
       <Hero portada={contenido.portada} />
       <Organizacion organizacion={contenido.organizacion} />

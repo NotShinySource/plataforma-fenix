@@ -21,7 +21,7 @@ export default async function PaginaPreguntasFrecuentes() {
   const preguntas = await leerPreguntasPublicas();
 
   return (
-    <div className="min-h-screen bg-white">
+    <div className="min-h-screen bg-background">
       <Navbar />
       <PreguntasFrecuentes preguntas={preguntas} />
       {preguntas.length > 0 && (

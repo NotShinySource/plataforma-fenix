@@ -24,7 +24,7 @@ const ESTILO_PILAR = [
 
 export function Organizacion({ organizacion }: { organizacion: ContenidoLanding["organizacion"] }) {
   return (
-    <section id="organizacion" className="py-24 bg-white relative z-10 scroll-mt-10">
+    <section id="organizacion" className="py-24 relative z-10 scroll-mt-10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-slate-50 rounded-[40px] p-8 md:p-16 border border-slate-100 relative overflow-hidden group">
           <div className="absolute top-0 right-0 w-80 h-80 bg-terracotta/5 blur-[80px] rounded-full pointer-events-none" />

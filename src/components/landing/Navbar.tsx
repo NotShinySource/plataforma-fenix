@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { Menu, X } from "lucide-react";
+import { BotonTema } from "@/components/tema/BotonTema";
 
 /*
  * Las secciones de la Landing se enlazan como "/#seccion": desde la Landing
@@ -68,7 +69,8 @@ export function Navbar() {
             ))}
           </div>
 
-          <div className="hidden lg:flex items-center gap-4">
+          <div className="hidden lg:flex items-center gap-3">
+            <BotonTema />
             <Link
               href="/login"
               className="bg-primary hover:bg-primary-dark text-white px-5 lg:px-6 py-2.5 rounded-xl font-bold text-sm tracking-tight whitespace-nowrap transition-all shadow-md shadow-primary/15 hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0"
@@ -77,7 +79,8 @@ export function Navbar() {
             </Link>
           </div>
 
-          <div className="flex lg:hidden">
+          <div className="flex items-center gap-2 lg:hidden">
+            <BotonTema />
             <button
               onClick={() => setMenuMovilAbierto(!menuMovilAbierto)}
               className="text-text-dark p-2 hover:bg-slate-100 rounded-lg transition-colors"
@@ -95,7 +98,7 @@ export function Navbar() {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="lg:hidden bg-white border-t border-slate-100 overflow-hidden"
+            className="lg:hidden bg-background border-t border-slate-100 overflow-hidden"
           >
             <div className="px-4 py-6 space-y-4">
               {ENLACES.map((enlace) => (

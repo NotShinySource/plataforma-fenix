@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { SCRIPT_TEMA } from "@/components/tema/script-tema";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -26,8 +27,13 @@ export default function RootLayout({
   return (
     <html
       lang="es"
+      // El script del tema agrega data-tema antes de que React tome la página.
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA }} />
+      </head>
       <body className="min-h-full flex flex-col">
         {children}
       </body>
