@@ -15,7 +15,7 @@ import { Menu, X } from "lucide-react";
 const ENLACES = [
   { label: "Inicio", href: "/#inicio" },
   { label: "Nuestra Organización", href: "/#organizacion" },
-  { label: "Escuelas", href: "/#escuelas" },
+  { label: "Talleres", href: "/#escuelas" },
   { label: "Actuaciones", href: "/#actuaciones" },
   { label: "Preguntas frecuentes", href: "/preguntas-frecuentes" },
 ];

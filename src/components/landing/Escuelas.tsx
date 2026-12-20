@@ -145,10 +145,10 @@ export function Escuelas() {
           className="text-center max-w-3xl mx-auto mb-16 space-y-4"
         >
           <span className="text-terracotta font-extrabold tracking-widest uppercase text-xs">
-            Nuestras Escuelas
+            Nuestros Talleres
           </span>
           <h2 className="text-3xl md:text-5xl font-black text-text-dark leading-tight">
-            Escuelas Artísticas
+            Talleres Artísticos
           </h2>
           <p className="text-slate-500 font-medium leading-relaxed">
             Calambanda reúne distintas disciplinas para que cada persona, a cualquier edad, encuentre su forma de
