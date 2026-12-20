@@ -68,8 +68,15 @@ export function Actuaciones({ actuaciones }: { actuaciones: Actuacion[] }) {
           transition={{ duration: 0.6 }}
           className="relative text-center max-w-3xl mx-auto mb-16 space-y-4"
         >
-          <Musico nombre="saxo" className="absolute -bottom-10 right-full mr-4 hidden h-72 xl:block" />
-          <Musico nombre="trompeta" className="absolute -bottom-10 left-full ml-4 hidden h-80 xl:block" />
+          {/* Con pantalla ancha van al centro de los márgenes de la página; si no caben ahí, junto al título. */}
+          <Musico
+            nombre="saxo"
+            className="absolute -bottom-10 right-full mr-4 hidden h-72 xl:block min-[1700px]:-bottom-56 min-[1700px]:left-[calc(80px-25vw)] min-[1700px]:right-auto min-[1700px]:mr-0 min-[1700px]:-translate-x-1/2"
+          />
+          <Musico
+            nombre="trompeta"
+            className="absolute -bottom-10 left-full ml-4 hidden h-80 xl:block min-[1700px]:-bottom-44 min-[1700px]:left-auto min-[1700px]:right-[calc(80px-25vw)] min-[1700px]:ml-0 min-[1700px]:translate-x-1/2"
+          />
           <span className="text-primary font-extrabold tracking-widest uppercase text-xs">
             Galería de Impacto
           </span>
