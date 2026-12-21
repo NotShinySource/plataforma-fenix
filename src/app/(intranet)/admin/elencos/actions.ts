@@ -1,7 +1,13 @@
 "use server";
 
-import { FieldValue, type WithFieldValue, type WriteBatch } from "firebase-admin/firestore";
+import {
+  FieldValue,
+  type QueryDocumentSnapshot,
+  type Transaction,
+  type WithFieldValue,
+} from "firebase-admin/firestore";
 import { dbAdmin } from "@/lib/firebase/admin";
+import { leerCerrojo, marcarCerrojo } from "@/lib/firebase/cerrojo";
 import { verificarAdmin } from "@/lib/auth/verificar-admin";
 import { esTexto } from "@/lib/validacion";
 import {
@@ -28,6 +34,13 @@ const LONGITUD_MAXIMA_DESCRIPCION = 500;
 
 const coleccionEscuelas = () => dbAdmin.collection("escuelas");
 const coleccionElencos = () => dbAdmin.collection("elencos");
+
+// Cerrojos (ver lib/firebase/cerrojo.ts): las altas, renombres y cambios de
+// estado que revisan repetidos se ejecutan de a una por cada ámbito.
+const CERROJO_ESCUELAS = "escuelas";
+const CERROJO_ITINERANCIAS = "itinerancias";
+const cerrojoGruposDe = (escuelaId: string) => `grupos_${escuelaId}`;
+const cerrojoTitularDe = (elencoId: string) => `titular_${elencoId}`;
 
 export interface ResultadoAccion {
   ok: boolean;
@@ -76,20 +89,25 @@ export async function crearEscuelaAction(input: CrearEscuelaInput): Promise<Resu
   if (!validacion.ok) return validacion;
 
   try {
-    // Sin restricción de unicidad en Firestore: se compara en memoria contra
-    // todas las escuelas (son pocas). Un solo administrador no crea dos a la vez.
-    const existentes = await coleccionEscuelas().get();
-    if (existentes.docs.some((d) => mismoNombre(d.data().nombre, validacion.datos.nombre))) {
-      return { ok: false, error: "Ya existe una escuela con ese nombre." };
-    }
+    // Firestore no tiene restricción de unicidad: se compara en memoria contra
+    // todas las escuelas (son pocas), bajo el cerrojo de escuelas para que dos
+    // altas simultáneas no pasen ambas la revisión.
+    return await dbAdmin.runTransaction(async (transaccion): Promise<ResultadoAccion> => {
+      const cerrojo = await leerCerrojo(transaccion, CERROJO_ESCUELAS);
+      const existentes = await transaccion.get(coleccionEscuelas());
+      if (existentes.docs.some((d) => mismoNombre(d.data().nombre, validacion.datos.nombre))) {
+        return { ok: false, error: "Ya existe una escuela con ese nombre." };
+      }
 
-    const escuela: WithFieldValue<Escuela> = {
-      ...validacion.datos,
-      activo: true,
-      fechaCreacion: FieldValue.serverTimestamp(),
-    };
-    await coleccionEscuelas().add(escuela);
-    return { ok: true };
+      const escuela: WithFieldValue<Escuela> = {
+        ...validacion.datos,
+        activo: true,
+        fechaCreacion: FieldValue.serverTimestamp(),
+      };
+      transaccion.create(coleccionEscuelas().doc(), escuela);
+      marcarCerrojo(transaccion, cerrojo);
+      return { ok: true };
+    });
   } catch (error) {
     console.error("Error creando escuela:", error);
     return { ok: false, error: "No se pudo crear la escuela. Intenta de nuevo." };
@@ -118,29 +136,32 @@ export async function renombrarEscuelaAction(input: {
   }
 
   try {
-    const referencia = coleccionEscuelas().doc(String(input.escuelaId));
-    const [escuelaDoc, todas, grupos] = await Promise.all([
-      referencia.get(),
-      coleccionEscuelas().get(),
-      coleccionElencos().where("escuelaId", "==", String(input.escuelaId)).get(),
-    ]);
-    if (!escuelaDoc.exists) return { ok: false, error: "La escuela ya no existe." };
+    const escuelaId = String(input.escuelaId);
+    const referencia = coleccionEscuelas().doc(escuelaId);
+    // Una transacción admite 500 escrituras: una escuela no tiene tantos grupos.
+    return await dbAdmin.runTransaction(async (transaccion): Promise<ResultadoAccion> => {
+      const cerrojoEscuelas = await leerCerrojo(transaccion, CERROJO_ESCUELAS);
+      // También el de sus grupos, para renombrar uno que se esté creando.
+      const cerrojoGrupos = await leerCerrojo(transaccion, cerrojoGruposDe(escuelaId));
+      const escuelaDoc = await transaccion.get(referencia);
+      if (!escuelaDoc.exists) return { ok: false, error: "La escuela ya no existe." };
+      const todas = await transaccion.get(coleccionEscuelas());
+      if (todas.docs.some((d) => d.id !== escuelaDoc.id && mismoNombre(d.data().nombre, nombre))) {
+        return { ok: false, error: "Ya existe una escuela con ese nombre." };
+      }
+      const grupos = await transaccion.get(coleccionElencos().where("escuelaId", "==", escuelaId));
 
-    if (todas.docs.some((d) => d.id !== escuelaDoc.id && mismoNombre(d.data().nombre, nombre))) {
-      return { ok: false, error: "Ya existe una escuela con ese nombre." };
-    }
-
-    // Un lote admite 500 escrituras: una escuela no tiene tantos grupos.
-    const lote = dbAdmin.batch();
-    lote.update(referencia, { nombre });
-    grupos.docs.forEach((grupo) => {
-      const datos = grupo.data();
-      lote.update(grupo.ref, {
-        nombre: nombreGrupoEscuela(nombre, datos.nivel, datos.complemento),
+      transaccion.update(referencia, { nombre });
+      grupos.docs.forEach((grupo) => {
+        const datos = grupo.data();
+        transaccion.update(grupo.ref, {
+          nombre: nombreGrupoEscuela(nombre, datos.nivel, datos.complemento),
+        });
       });
+      marcarCerrojo(transaccion, cerrojoEscuelas);
+      marcarCerrojo(transaccion, cerrojoGrupos);
+      return { ok: true };
     });
-    await lote.commit();
-    return { ok: true };
   } catch (error) {
     console.error("Error renombrando escuela:", error);
     return { ok: false, error: "No se pudo renombrar la escuela. Intenta de nuevo." };
@@ -161,25 +182,34 @@ export async function cambiarEstadoEscuelaAction(input: {
   if (typeof input.activo !== "boolean") return { ok: false, error: "Solicitud inválida." };
 
   try {
-    const referencia = coleccionEscuelas().doc(String(input.escuelaId));
-    if (!(await referencia.get()).exists) return { ok: false, error: "La escuela ya no existe." };
-
-    if (!input.activo) {
-      const activos = await coleccionElencos()
-        .where("escuelaId", "==", referencia.id)
-        .where("activo", "==", true)
-        .limit(1)
-        .get();
-      if (!activos.empty) {
-        return {
-          ok: false,
-          error: "La escuela tiene elencos activos. Archívalos antes de archivar la escuela.",
-        };
+    const escuelaId = String(input.escuelaId);
+    const referencia = coleccionEscuelas().doc(escuelaId);
+    // Bajo el cerrojo de sus grupos: no se archiva mientras se crea un grupo.
+    return await dbAdmin.runTransaction(async (transaccion): Promise<ResultadoAccion> => {
+      const cerrojo = await leerCerrojo(transaccion, cerrojoGruposDe(escuelaId));
+      if (!(await transaccion.get(referencia)).exists) {
+        return { ok: false, error: "La escuela ya no existe." };
       }
-    }
 
-    await referencia.update({ activo: input.activo });
-    return { ok: true };
+      if (!input.activo) {
+        const activos = await transaccion.get(
+          coleccionElencos()
+            .where("escuelaId", "==", referencia.id)
+            .where("activo", "==", true)
+            .limit(1)
+        );
+        if (!activos.empty) {
+          return {
+            ok: false,
+            error: "La escuela tiene elencos activos. Archívalos antes de archivar la escuela.",
+          };
+        }
+      }
+
+      transaccion.update(referencia, { activo: input.activo });
+      marcarCerrojo(transaccion, cerrojo);
+      return { ok: true };
+    });
   } catch (error) {
     console.error("Error cambiando el estado de la escuela:", error);
     return { ok: false, error: "No se pudo actualizar la escuela. Intenta de nuevo." };
@@ -213,47 +243,55 @@ export async function crearGrupoEscuelaAction(
   if (!descripcion.ok) return descripcion;
 
   try {
-    const escuelaDoc = await coleccionEscuelas().doc(String(input.escuelaId)).get();
-    if (!escuelaDoc.exists) return { ok: false, error: "La escuela no existe." };
-    const escuela = escuelaDoc.data() as Escuela;
-    if (escuela.activo === false) {
-      return { ok: false, error: "La escuela está archivada. Reactívala para crear elencos." };
-    }
+    const escuelaId = String(input.escuelaId);
+    // Bajo el cerrojo de los grupos de la escuela: dos altas iguales a la vez
+    // no pasan ambas la revisión de repetidos.
+    return await dbAdmin.runTransaction(async (transaccion): Promise<CrearElencoResultado> => {
+      const cerrojo = await leerCerrojo(transaccion, cerrojoGruposDe(escuelaId));
+      const escuelaDoc = await transaccion.get(coleccionEscuelas().doc(escuelaId));
+      if (!escuelaDoc.exists) return { ok: false, error: "La escuela no existe." };
+      const escuela = escuelaDoc.data() as Escuela;
+      if (escuela.activo === false) {
+        return { ok: false, error: "La escuela está archivada. Reactívala para crear elencos." };
+      }
 
-    const grupo = validarDatosGrupoEscuela(input, escuela);
-    if (!grupo.ok) return grupo;
-    const { nivel, complemento } = grupo.datos;
+      const grupo = validarDatosGrupoEscuela(input, escuela);
+      if (!grupo.ok) return grupo;
+      const { nivel, complemento } = grupo.datos;
 
-    const hermanos = await coleccionElencos().where("escuelaId", "==", escuelaDoc.id).get();
-    const clave = claveGrupoEscuela(escuelaDoc.id, nivel, complemento);
-    const repetido = hermanos.docs.find(
-      (d) => claveGrupoEscuela(escuelaDoc.id, d.data().nivel, d.data().complemento) === clave
-    );
-    if (repetido) {
-      return {
-        ok: false,
-        error:
-          repetido.data().activo === false
-            ? "Ese elenco ya existe y está archivado. Reactívalo en vez de crear otro."
-            : "Ese elenco ya existe. Usa el complemento para distinguir otro grupo del mismo nivel.",
+      const hermanos = await transaccion.get(coleccionElencos().where("escuelaId", "==", escuelaDoc.id));
+      const clave = claveGrupoEscuela(escuelaDoc.id, nivel, complemento);
+      const repetido = hermanos.docs.find(
+        (d) => claveGrupoEscuela(escuelaDoc.id, d.data().nivel, d.data().complemento) === clave
+      );
+      if (repetido) {
+        return {
+          ok: false,
+          error:
+            repetido.data().activo === false
+              ? "Ese elenco ya existe y está archivado. Reactívalo en vez de crear otro."
+              : "Ese elenco ya existe. Usa el complemento para distinguir otro grupo del mismo nivel.",
+        };
+      }
+
+      const elenco: WithFieldValue<Elenco> = {
+        nombre: nombreGrupoEscuela(escuela.nombre, nivel, complemento),
+        disciplina: DISCIPLINA_ELENCO,
+        tipoGrupo: "escuela",
+        escuelaId: escuelaDoc.id,
+        nivel,
+        ...(complemento ? { complemento } : {}),
+        tipoEscuela: escuela.tipo,
+        descripcion: descripcion.descripcion,
+        docenteResponsableId: "",
+        activo: true,
+        fechaCreacion: FieldValue.serverTimestamp(),
       };
-    }
-
-    const elenco: WithFieldValue<Elenco> = {
-      nombre: nombreGrupoEscuela(escuela.nombre, nivel, complemento),
-      disciplina: DISCIPLINA_ELENCO,
-      tipoGrupo: "escuela",
-      escuelaId: escuelaDoc.id,
-      nivel,
-      ...(complemento ? { complemento } : {}),
-      tipoEscuela: escuela.tipo,
-      descripcion: descripcion.descripcion,
-      docenteResponsableId: "",
-      activo: true,
-      fechaCreacion: FieldValue.serverTimestamp(),
-    };
-    const referencia = await coleccionElencos().add(elenco);
-    return { ok: true, elencoId: referencia.id };
+      const referencia = coleccionElencos().doc();
+      transaccion.create(referencia, elenco);
+      marcarCerrojo(transaccion, cerrojo);
+      return { ok: true, elencoId: referencia.id };
+    });
   } catch (error) {
     console.error("Error creando elenco de escuela:", error);
     return { ok: false, error: "No se pudo crear el elenco. Intenta de nuevo." };
@@ -268,12 +306,18 @@ export interface CrearItineranciaInput {
   idTokenAdmin: string;
 }
 
-/** Itinerancias activas con ese nombre, sin contar `excluirId`. */
-async function hayItineranciaActivaConNombre(nombre: string, excluirId?: string): Promise<boolean> {
-  const activas = await coleccionElencos()
-    .where("tipoGrupo", "==", "itinerancia")
-    .where("activo", "==", true)
-    .get();
+/**
+ * Itinerancias activas con ese nombre, sin contar `excluirId`. Se consulta
+ * dentro de una transacción que tiene tomado CERROJO_ITINERANCIAS.
+ */
+async function hayItineranciaActivaConNombre(
+  transaccion: Transaction,
+  nombre: string,
+  excluirId?: string
+): Promise<boolean> {
+  const activas = await transaccion.get(
+    coleccionElencos().where("tipoGrupo", "==", "itinerancia").where("activo", "==", true)
+  );
   return activas.docs.some((d) => d.id !== excluirId && mismoNombre(d.data().nombre, nombre));
 }
 
@@ -294,21 +338,26 @@ export async function crearItineranciaAction(
   if (!descripcion.ok) return descripcion;
 
   try {
-    if (await hayItineranciaActivaConNombre(datos.datos.nombre)) {
-      return { ok: false, error: "Ya hay una itinerancia activa con ese nombre." };
-    }
+    return await dbAdmin.runTransaction(async (transaccion): Promise<CrearElencoResultado> => {
+      const cerrojo = await leerCerrojo(transaccion, CERROJO_ITINERANCIAS);
+      if (await hayItineranciaActivaConNombre(transaccion, datos.datos.nombre)) {
+        return { ok: false, error: "Ya hay una itinerancia activa con ese nombre." };
+      }
 
-    const elenco: WithFieldValue<Elenco> = {
-      ...datos.datos,
-      disciplina: DISCIPLINA_ELENCO,
-      tipoGrupo: "itinerancia",
-      descripcion: descripcion.descripcion,
-      docenteResponsableId: "",
-      activo: true,
-      fechaCreacion: FieldValue.serverTimestamp(),
-    };
-    const referencia = await coleccionElencos().add(elenco);
-    return { ok: true, elencoId: referencia.id };
+      const elenco: WithFieldValue<Elenco> = {
+        ...datos.datos,
+        disciplina: DISCIPLINA_ELENCO,
+        tipoGrupo: "itinerancia",
+        descripcion: descripcion.descripcion,
+        docenteResponsableId: "",
+        activo: true,
+        fechaCreacion: FieldValue.serverTimestamp(),
+      };
+      const referencia = coleccionElencos().doc();
+      transaccion.create(referencia, elenco);
+      marcarCerrojo(transaccion, cerrojo);
+      return { ok: true, elencoId: referencia.id };
+    });
   } catch (error) {
     console.error("Error creando itinerancia:", error);
     return { ok: false, error: "No se pudo crear la itinerancia. Intenta de nuevo." };
@@ -332,26 +381,40 @@ export async function cambiarEstadoElencoAction(input: {
 
   try {
     const referencia = coleccionElencos().doc(String(input.elencoId));
-    const elencoDoc = await referencia.get();
-    if (!elencoDoc.exists) return { ok: false, error: "El grupo ya no existe." };
-    const elenco = elencoDoc.data() as Partial<Elenco>;
+    return await dbAdmin.runTransaction(async (transaccion): Promise<ResultadoAccion> => {
+      const elencoDoc = await transaccion.get(referencia);
+      if (!elencoDoc.exists) return { ok: false, error: "El grupo ya no existe." };
+      const elenco = elencoDoc.data() as Partial<Elenco>;
 
-    if (input.activo && elenco.escuelaId) {
-      const escuela = await coleccionEscuelas().doc(elenco.escuelaId).get();
-      if (escuela.exists && escuela.data()?.activo === false) {
-        return { ok: false, error: "Su escuela está archivada. Reactiva primero la escuela." };
+      // Reactivar compite con altas y archivados: se toma el cerrojo que
+      // corresponde al tipo de grupo.
+      const cerrojo = input.activo
+        ? await leerCerrojo(
+            transaccion,
+            elenco.tipoGrupo === "itinerancia"
+              ? CERROJO_ITINERANCIAS
+              : cerrojoGruposDe(String(elenco.escuelaId ?? ""))
+          )
+        : null;
+
+      if (input.activo && elenco.escuelaId) {
+        const escuela = await transaccion.get(coleccionEscuelas().doc(elenco.escuelaId));
+        if (escuela.exists && escuela.data()?.activo === false) {
+          return { ok: false, error: "Su escuela está archivada. Reactiva primero la escuela." };
+        }
       }
-    }
-    if (
-      input.activo &&
-      elenco.tipoGrupo === "itinerancia" &&
-      (await hayItineranciaActivaConNombre(String(elenco.nombre ?? ""), elencoDoc.id))
-    ) {
-      return { ok: false, error: "Ya hay una itinerancia activa con ese nombre." };
-    }
+      if (
+        input.activo &&
+        elenco.tipoGrupo === "itinerancia" &&
+        (await hayItineranciaActivaConNombre(transaccion, String(elenco.nombre ?? ""), elencoDoc.id))
+      ) {
+        return { ok: false, error: "Ya hay una itinerancia activa con ese nombre." };
+      }
 
-    await referencia.update({ activo: input.activo });
-    return { ok: true };
+      transaccion.update(referencia, { activo: input.activo });
+      if (cerrojo) marcarCerrojo(transaccion, cerrojo);
+      return { ok: true };
+    });
   } catch (error) {
     console.error("Error cambiando el estado del grupo:", error);
     return { ok: false, error: "No se pudo actualizar el grupo. Intenta de nuevo." };
@@ -405,75 +468,89 @@ export async function agregarMiembroAction(
   const elencoRef = dbAdmin.collection("elencos").doc(elencoId);
   const usuarioRef = dbAdmin.collection("usuarios").doc(usuarioId);
   const membresiaRef = dbAdmin.collection("miembros_elenco").doc(`${elencoId}_${usuarioId}`);
-
-  const [elencoDoc, usuarioDoc, membresiaDoc] = await Promise.all([
-    elencoRef.get(),
-    usuarioRef.get(),
-    membresiaRef.get(),
-  ]);
-
-  if (!elencoDoc.exists) {
-    return { ok: false, error: "El elenco no existe." };
-  }
-  if (elencoDoc.data()?.activo === false) {
-    return { ok: false, error: "El grupo está archivado. Reactívalo para agregar miembros." };
-  }
-  // El Director (administrador) puede quedar como profesor de un elenco,
-  // porque también hace clases.
-  const rolCuenta = usuarioDoc.data()?.rol;
-  const rolAdmitido = rolCuenta === rol || (rol === "profesor" && rolCuenta === "administrador");
-  if (!usuarioDoc.exists || !rolAdmitido) {
-    return { ok: false, error: "El usuario no existe o no tiene el rol esperado." };
-  }
-  if (usuarioDoc.data()?.activo === false) {
-    return { ok: false, error: "La cuenta está egresada. Reactívala antes de agregarla a un elenco." };
-  }
-  if (membresiaDoc.exists && membresiaDoc.data()?.activo === true) {
-    return { ok: false, error: "El usuario ya es miembro de este elenco." };
-  }
+  const nombraTitular = rol === "profesor" && cargoDocente === "titular";
 
   try {
-    const membresia: WithFieldValue<MiembroElenco> = {
-      elencoId,
-      usuarioId,
-      rolEnElenco: rol,
-      ...(rol === "profesor" ? { cargoDocente: cargoDocente! } : {}),
-      fechaIngreso: FieldValue.serverTimestamp(),
-      activo: true,
-    };
+    // En una transacción: si dos administradores nombran titular a la vez,
+    // la segunda vuelve a leer los titulares y degrada al primero.
+    return await dbAdmin.runTransaction(async (transaccion): Promise<AgregarMiembroResultado> => {
+      const cerrojo = nombraTitular ? await leerCerrojo(transaccion, cerrojoTitularDe(elencoId)) : null;
+      const [elencoDoc, usuarioDoc, membresiaDoc] = await Promise.all([
+        transaccion.get(elencoRef),
+        transaccion.get(usuarioRef),
+        transaccion.get(membresiaRef),
+      ]);
 
-    const batch = dbAdmin.batch();
-    batch.set(membresiaRef, membresia);
-    if (rol === "profesor" && cargoDocente === "titular") {
-      batch.update(elencoRef, { docenteResponsableId: usuarioId });
-      await degradarOtrosTitulares(batch, elencoId, usuarioId);
-    }
-    await batch.commit();
+      if (!elencoDoc.exists) {
+        return { ok: false, error: "El elenco no existe." };
+      }
+      if (elencoDoc.data()?.activo === false) {
+        return { ok: false, error: "El grupo está archivado. Reactívalo para agregar miembros." };
+      }
+      // El Director (administrador) puede quedar como profesor de un elenco,
+      // porque también hace clases.
+      const rolCuenta = usuarioDoc.data()?.rol;
+      const rolAdmitido = rolCuenta === rol || (rol === "profesor" && rolCuenta === "administrador");
+      if (!usuarioDoc.exists || !rolAdmitido) {
+        return { ok: false, error: "El usuario no existe o no tiene el rol esperado." };
+      }
+      if (usuarioDoc.data()?.activo === false) {
+        return { ok: false, error: "La cuenta está egresada. Reactívala antes de agregarla a un elenco." };
+      }
+      if (membresiaDoc.exists && membresiaDoc.data()?.activo === true) {
+        return { ok: false, error: "El usuario ya es miembro de este elenco." };
+      }
 
-    return { ok: true };
+      const titulares = nombraTitular ? await leerTitulares(transaccion, elencoId) : [];
+
+      const membresia: WithFieldValue<MiembroElenco> = {
+        elencoId,
+        usuarioId,
+        rolEnElenco: rol,
+        ...(rol === "profesor" ? { cargoDocente: cargoDocente! } : {}),
+        fechaIngreso: FieldValue.serverTimestamp(),
+        activo: true,
+      };
+      transaccion.set(membresiaRef, membresia);
+      if (nombraTitular) {
+        transaccion.update(elencoRef, { docenteResponsableId: usuarioId });
+        degradarOtrosTitulares(transaccion, titulares, usuarioId);
+      }
+      if (cerrojo) marcarCerrojo(transaccion, cerrojo);
+      return { ok: true };
+    });
   } catch (error) {
     console.error("Error agregando miembro al elenco desde Admin:", error);
     return { ok: false, error: "No se pudo agregar al usuario. Intenta de nuevo." };
   }
 }
 
+/** Membresías con cargo titular del elenco, leídas dentro de la transacción. */
+async function leerTitulares(
+  transaccion: Transaction,
+  elencoId: string
+): Promise<QueryDocumentSnapshot[]> {
+  const titulares = await transaccion.get(
+    dbAdmin
+      .collection("miembros_elenco")
+      .where("elencoId", "==", elencoId)
+      .where("cargoDocente", "==", "titular")
+  );
+  return titulares.docs;
+}
+
 /**
  * Un elenco tiene un solo docente titular (el responsable): al nombrar a uno,
- * los demás titulares pasan a asistentes dentro del mismo lote de escritura.
+ * los demás titulares pasan a asistentes en la misma transacción.
  */
-async function degradarOtrosTitulares(
-  batch: WriteBatch,
-  elencoId: string,
-  nuevoTitularId: string,
-): Promise<void> {
-  const titulares = await dbAdmin
-    .collection("miembros_elenco")
-    .where("elencoId", "==", elencoId)
-    .where("cargoDocente", "==", "titular")
-    .get();
-  for (const documento of titulares.docs) {
+function degradarOtrosTitulares(
+  transaccion: Transaction,
+  titulares: QueryDocumentSnapshot[],
+  nuevoTitularId: string
+): void {
+  for (const documento of titulares) {
     if (documento.data().usuarioId !== nuevoTitularId) {
-      batch.update(documento.ref, { cargoDocente: "asistente" });
+      transaccion.update(documento.ref, { cargoDocente: "asistente" });
     }
   }
 }
@@ -502,29 +579,37 @@ export async function cambiarCargoAction(input: CambiarCargoInput): Promise<Agre
 
   const elencoRef = dbAdmin.collection("elencos").doc(elencoId);
   const membresiaRef = dbAdmin.collection("miembros_elenco").doc(`${elencoId}_${usuarioId}`);
-  const [elencoDoc, membresiaDoc] = await Promise.all([elencoRef.get(), membresiaRef.get()]);
-
-  if (!elencoDoc.exists) return { ok: false, error: "El elenco no existe." };
-  if (elencoDoc.data()?.activo === false) {
-    return { ok: false, error: "El grupo está archivado. Reactívalo para cambiar cargos." };
-  }
-  const membresia = membresiaDoc.data();
-  if (!membresiaDoc.exists || membresia?.activo !== true || membresia?.rolEnElenco !== "profesor") {
-    return { ok: false, error: "Esa persona no es docente activo de este elenco." };
-  }
-  if (membresia.cargoDocente === cargoDocente) return { ok: true };
 
   try {
-    const batch = dbAdmin.batch();
-    batch.update(membresiaRef, { cargoDocente });
-    if (cargoDocente === "titular") {
-      batch.update(elencoRef, { docenteResponsableId: usuarioId });
-      await degradarOtrosTitulares(batch, elencoId, usuarioId);
-    } else if (elencoDoc.data()?.docenteResponsableId === usuarioId) {
-      batch.update(elencoRef, { docenteResponsableId: "" });
-    }
-    await batch.commit();
-    return { ok: true };
+    return await dbAdmin.runTransaction(async (transaccion): Promise<AgregarMiembroResultado> => {
+      const cerrojo = await leerCerrojo(transaccion, cerrojoTitularDe(elencoId));
+      const [elencoDoc, membresiaDoc] = await Promise.all([
+        transaccion.get(elencoRef),
+        transaccion.get(membresiaRef),
+      ]);
+
+      if (!elencoDoc.exists) return { ok: false, error: "El elenco no existe." };
+      if (elencoDoc.data()?.activo === false) {
+        return { ok: false, error: "El grupo está archivado. Reactívalo para cambiar cargos." };
+      }
+      const membresia = membresiaDoc.data();
+      if (!membresiaDoc.exists || membresia?.activo !== true || membresia?.rolEnElenco !== "profesor") {
+        return { ok: false, error: "Esa persona no es docente activo de este elenco." };
+      }
+      if (membresia.cargoDocente === cargoDocente) return { ok: true };
+
+      const titulares = cargoDocente === "titular" ? await leerTitulares(transaccion, elencoId) : [];
+
+      transaccion.update(membresiaRef, { cargoDocente });
+      if (cargoDocente === "titular") {
+        transaccion.update(elencoRef, { docenteResponsableId: usuarioId });
+        degradarOtrosTitulares(transaccion, titulares, usuarioId);
+      } else if (elencoDoc.data()?.docenteResponsableId === usuarioId) {
+        transaccion.update(elencoRef, { docenteResponsableId: "" });
+      }
+      marcarCerrojo(transaccion, cerrojo);
+      return { ok: true };
+    });
   } catch (error) {
     console.error("Error cambiando el cargo del docente desde Admin:", error);
     return { ok: false, error: "No se pudo cambiar el cargo. Intenta de nuevo." };

@@ -23,7 +23,7 @@ import {
   validarNombres,
   type DatosPersonalesInput,
 } from "@/lib/validacion";
-import { MAXIMO_ADMINISTRADORES } from "@/lib/usuarios";
+import { reservarCupoAdministrador } from "@/lib/auth/cupo-administradores";
 import type { DatosPrivados, RolUsuario, UsuarioAdmin } from "@/types";
 
 export type RolCreable = "alumno" | "profesor" | "administrador";
@@ -87,13 +87,6 @@ export async function crearUsuarioAction(input: CrearUsuarioInput): Promise<Resu
   if (rol === "administrador") {
     const reciente = await verificarAdminReciente(input.idTokenAdmin);
     if (!reciente.ok) return { ok: false, error: reciente.error };
-    const activos = await contarAdministradoresActivos();
-    if (activos >= MAXIMO_ADMINISTRADORES) {
-      return {
-        ok: false,
-        error: `Ya hay ${MAXIMO_ADMINISTRADORES} cuentas de administrador activas. Quita el acceso a una antes de crear otra.`,
-      };
-    }
   }
   if (!rutEsValido(input.rut)) {
     return { ok: false, error: "El RUT ingresado no es válido (dígito verificador incorrecto)." };
@@ -101,15 +94,18 @@ export async function crearUsuarioAction(input: CrearUsuarioInput): Promise<Resu
   const validacion = validarDatosPersonales(rol, input);
   if (!validacion.ok) return { ok: false, error: validacion.error };
 
-  const rut = formatearRutInput(input.rut);
-  const resultado = await crearCuentaPendiente({ rol, nombres, apellidos, rut, datos: validacion.datos });
-  return resultado.ok ? { ok: true } : { ok: false, error: resultado.error };
-}
+  // El tope de administradores se revisa con una reserva, para que dos altas
+  // simultáneas no lo pasen.
+  const reserva = rol === "administrador" ? await reservarCupoAdministrador() : null;
+  if (reserva && !reserva.ok) return { ok: false, error: reserva.error };
 
-/** Administradores con la cuenta activa (no egresados). */
-async function contarAdministradoresActivos(): Promise<number> {
-  const snap = await dbAdmin.collection("usuarios").where("rol", "==", "administrador").get();
-  return snap.docs.filter((doc) => doc.data().activo !== false).length;
+  try {
+    const rut = formatearRutInput(input.rut);
+    const resultado = await crearCuentaPendiente({ rol, nombres, apellidos, rut, datos: validacion.datos });
+    return resultado.ok ? { ok: true } : { ok: false, error: resultado.error };
+  } finally {
+    if (reserva?.ok) await reserva.liberar();
+  }
 }
 
 export interface ListarUsuariosResultado extends ResultadoAccion {
@@ -488,9 +484,8 @@ export interface EgresoInput {
  * exige además una confirmación reciente de contraseña.
  */
 async function validarObjetivoEgreso(
-  input: EgresoInput,
-  accion: "egresar" | "reactivar"
-): Promise<{ ok: true } | { ok: false; error: string }> {
+  input: EgresoInput
+): Promise<{ ok: true; esAdministrador: boolean } | { ok: false; error: string }> {
   if (!input.uid || !input.idTokenAdmin) return { ok: false, error: "Solicitud inválida." };
 
   const verificacion = await verificarAdmin(input.idTokenAdmin);
@@ -512,11 +507,10 @@ async function validarObjetivoEgreso(
   if (esAdministrador) {
     const reciente = await verificarAdminReciente(input.idTokenAdmin);
     if (!reciente.ok) return { ok: false, error: reciente.error };
-    if (accion === "reactivar" && (await contarAdministradoresActivos()) >= MAXIMO_ADMINISTRADORES) {
-      return { ok: false, error: `Ya hay ${MAXIMO_ADMINISTRADORES} cuentas de administrador activas.` };
-    }
   }
-  return { ok: true };
+  // El tope de administradores al reactivar lo revisa reactivarUsuarioAction
+  // con una reserva (reservarCupoAdministrador).
+  return { ok: true, esAdministrador };
 }
 
 /**
@@ -526,7 +520,7 @@ async function validarObjetivoEgreso(
  * quedan inactivas y marcadas, para devolverla a sus elencos si se reactiva.
  */
 export async function egresarUsuarioAction(input: EgresoInput): Promise<ResultadoAccion> {
-  const validacion = await validarObjetivoEgreso(input, "egresar");
+  const validacion = await validarObjetivoEgreso(input);
   if (!validacion.ok) return validacion;
 
   const { uid } = input;
@@ -582,10 +576,21 @@ export async function egresarUsuarioAction(input: EgresoInput): Promise<Resultad
  * salió por el egreso, si esos elencos todavía existen.
  */
 export async function reactivarUsuarioAction(input: EgresoInput): Promise<ResultadoAccion> {
-  const validacion = await validarObjetivoEgreso(input, "reactivar");
+  const validacion = await validarObjetivoEgreso(input);
   if (!validacion.ok) return validacion;
 
-  const { uid } = input;
+  // Devolver el acceso a un administrador respeta el tope, con la misma
+  // reserva que el alta para que dos reactivaciones simultáneas no lo pasen.
+  const reserva = validacion.esAdministrador ? await reservarCupoAdministrador() : null;
+  if (reserva && !reserva.ok) return { ok: false, error: reserva.error };
+  try {
+    return await reactivarCuenta(input.uid);
+  } finally {
+    if (reserva?.ok) await reserva.liberar();
+  }
+}
+
+async function reactivarCuenta(uid: string): Promise<ResultadoAccion> {
   const usuarioRef = dbAdmin.collection("usuarios").doc(uid);
 
   try {
