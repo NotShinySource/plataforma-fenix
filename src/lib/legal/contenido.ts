@@ -21,7 +21,7 @@ export interface DocumentoLegal {
   secciones: SeccionLegal[];
 }
 
-const ACTUALIZADO = "9 de noviembre de 2026";
+const ACTUALIZADO = "21 de diciembre de 2026";
 const CORREO = "Info@calamacultural.cl";
 
 export const POLITICA_PRIVACIDAD: DocumentoLegal = {
@@ -168,7 +168,11 @@ export const POLITICA_PRIVACIDAD: DocumentoLegal = {
               "Cuentas e inicio de sesión, base de datos y almacenamiento de archivos",
               "Servidores fuera de Chile",
             ],
-            ["Vercel Inc.", "Alojamiento del sitio y ejecución del servidor", "Servidores fuera de Chile"],
+            [
+              "Google Firebase App Hosting (Google LLC)",
+              "Alojamiento del sitio y ejecución del servidor",
+              "Servidores fuera de Chile",
+            ],
             [
               "Google Gmail",
               "Envío de correos de activación y recuperación de cuenta",
