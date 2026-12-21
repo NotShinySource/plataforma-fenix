@@ -216,6 +216,57 @@ export async function cambiarEstadoEscuelaAction(input: {
   }
 }
 
+/**
+ * Elimina una escuela archivada que ya no tiene ningún grupo, ni activo ni
+ * archivado. Si le quedara alguno, ese grupo apuntaría a una escuela que no
+ * existe; por eso primero hay que eliminar sus grupos.
+ */
+export async function eliminarEscuelaAction(input: {
+  escuelaId: string;
+  idTokenAdmin: string;
+}): Promise<ResultadoAccion> {
+  if (!esTexto(input.escuelaId) || !input.escuelaId) {
+    return { ok: false, error: "Solicitud inválida." };
+  }
+  const verificacion = await verificarAdmin(input.idTokenAdmin);
+  if (!verificacion.ok) return { ok: false, error: verificacion.error };
+
+  try {
+    const escuelaId = input.escuelaId;
+    const referencia = coleccionEscuelas().doc(escuelaId);
+    // Bajo el cerrojo de sus grupos (no se crea uno mientras se elimina) y el
+    // de las escuelas (no se renombra ni se reactiva a la vez).
+    return await dbAdmin.runTransaction(async (transaccion): Promise<ResultadoAccion> => {
+      const cerrojoEscuelas = await leerCerrojo(transaccion, CERROJO_ESCUELAS);
+      const cerrojoGrupos = await leerCerrojo(transaccion, cerrojoGruposDe(escuelaId));
+      const escuelaDoc = await transaccion.get(referencia);
+      if (!escuelaDoc.exists) return { ok: false, error: "La escuela ya no existe." };
+      if (escuelaDoc.data()?.activo !== false) {
+        return { ok: false, error: "Archiva la escuela antes de eliminarla." };
+      }
+
+      const grupos = await transaccion.get(
+        coleccionElencos().where("escuelaId", "==", escuelaId).limit(1)
+      );
+      if (!grupos.empty) {
+        return {
+          ok: false,
+          error:
+            "La escuela todavía tiene grupos, aunque estén archivados. Elimínalos antes de eliminar la escuela.",
+        };
+      }
+
+      transaccion.delete(referencia);
+      marcarCerrojo(transaccion, cerrojoEscuelas);
+      marcarCerrojo(transaccion, cerrojoGrupos);
+      return { ok: true };
+    });
+  } catch (error) {
+    console.error("Error eliminando escuela:", error);
+    return { ok: false, error: "No se pudo eliminar la escuela. Intenta de nuevo." };
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Grupos: elencos de escuela e itinerancias                            */
 /* ------------------------------------------------------------------ */
