@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   title: "Preguntas frecuentes — Escuela de Música Calambanda",
   description:
     "Respuestas sobre la Escuela de Música Calambanda: inscripciones, talleres, clases, presentaciones y contacto.",
+  alternates: { canonical: "/preguntas-frecuentes" },
 };
 
 /**

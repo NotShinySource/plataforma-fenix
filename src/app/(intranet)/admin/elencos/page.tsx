@@ -261,7 +261,13 @@ export default function AdminElencosPage() {
               <h2 className="text-lg font-extrabold text-text-dark">Escuelas archivadas</h2>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
                 {resumen.escuelasArchivadas.map((escuela) => (
-                  <TarjetaEscuela key={escuela.id} escuela={escuela} cantidadGrupos={0} onCambio={recargar} />
+                  <TarjetaEscuela
+                    key={escuela.id}
+                    escuela={escuela}
+                    cantidadGrupos={0}
+                    gruposTotales={datos.elencos.filter((elenco) => elenco.escuelaId === escuela.id).length}
+                    onCambio={recargar}
+                  />
                 ))}
               </div>
             </section>

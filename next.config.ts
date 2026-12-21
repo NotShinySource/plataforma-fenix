@@ -22,7 +22,16 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["firebase-admin"],
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:path*", headers: cabecerasDeSeguridad }];
+    return [
+      { source: "/:path*", headers: cabecerasDeSeguridad },
+      // La copia de respaldo en Vercel no debe aparecer en los buscadores:
+      // así el resultado siempre lleva al dominio oficial.
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "(?<sub>.*)\\.vercel\\.app" }],
+        headers: [{ key: "X-Robots-Tag", value: "noindex" }],
+      },
+    ];
   },
   images: {
     // Imágenes de la Landing subidas por el Administrador: solo las de

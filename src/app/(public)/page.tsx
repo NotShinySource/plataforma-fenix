@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Navbar } from "@/components/landing/Navbar";
 import { Hero } from "@/components/landing/Hero";
 import { Organizacion } from "@/components/landing/Organizacion";
@@ -14,6 +15,12 @@ import { formatearFechaSesion } from "@/lib/format";
  * regenera de inmediato (revalidatePath en los Server Actions).
  */
 export const revalidate = 3600;
+
+// Le indica a los buscadores que la dirección oficial es la del dominio, aunque
+// la misma página también responda desde la copia de respaldo.
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 export default async function LandingPage() {
   const { contenido, actuaciones } = await leerLandingPublica();
