@@ -14,6 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  // Dominio oficial: las URL canónicas de las páginas públicas se arman con él.
+  metadataBase: new URL("https://escuelacalambanda.cl"),
   title: "Plataforma Fénix — Escuela de Música Calambanda",
   description:
     "Landing e intranet de la Escuela de Música Calambanda.",
